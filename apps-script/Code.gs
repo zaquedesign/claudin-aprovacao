@@ -80,12 +80,16 @@ function pastaClientes_() {
   return it.next();
 }
 
+// Sobe este número quando mudar os campos das peças (invalida o cache antigo).
+var FORMATO_CACHE = 2;
+
 function listarPendentes_(forcar) {
   if (!forcar) {
     var hit = lerCache_();
-    if (hit && !mudouDesde_(hit.geradoEm)) return hit;
+    if (hit && hit.v === FORMATO_CACHE && !mudouDesde_(hit.geradoEm)) return hit;
   }
   var out = coletar_();
+  out.v = FORMATO_CACHE;
   gravarCache_(out);
   return out;
 }
