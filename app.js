@@ -9,7 +9,7 @@
 
   let cfg = carregarCfg();
   let demo = new URLSearchParams(location.search).has('demo');
-  let estado = { aba: 'pendentes', filtro: '', pecas: [], historico: null, carregando: false };
+  let estado = { aba: 'pendentes', filtro: '', pecas: [], historico: null, agendamentos: null, carregando: false };
 
   // ---------- Config ----------
   function carregarCfg() {
@@ -124,7 +124,7 @@
       const d = await api('pendentes');
       estado.pecas = d.pecas || [];
       atualizarBadge(d.count);
-      if (estado.aba === 'respondidas') estado.historico = null;
+      if (estado.aba === 'respondidas') { estado.historico = null; estado.agendamentos = null; }
       render();
     } catch (e) {
       if (!silencioso) {
@@ -247,21 +247,36 @@
     const form = $('.decisao', el), txt = $('textarea', form), btn = $('.enviar', form), err = $('.erro', form);
     const rascunho = `aprov.rascunho.${p.id}`;
     try { const r = JSON.parse(sessionStorage.getItem(rascunho)); if (r) { txt.value = r.t || ''; if (r.d) form.d.value = r.d; } } catch {}
+    // Agendamento (só quando aprova)
+    const agenda = $('.agenda', form), liga = form.agendar, quando = form.quando, nota = $('.agenda__nota', form);
+    quando.min = paraInputLocal(new Date(Date.now() + 15 * 60000).toISOString());
+    quando.value = p.sugestao && new Date(p.sugestao) > new Date(Date.now() + 15 * 60000) ? paraInputLocal(p.sugestao) : '';
+    const temFeed = p.imagens.some(i => i.papel !== 'stories'), temStories = p.imagens.some(i => i.papel === 'stories');
+    nota.textContent = [temFeed ? 'Feed' + (p.imagens.filter(i => i.papel !== 'stories').length > 1 ? ' (carrossel)' : '') + ' com a legenda' : '',
+      temStories ? 'stories' : ''].filter(Boolean).join(' + ') + ' no mesmo horário. ' +
+      (temFeed ? 'No feed, o Instagram só aceita até 4:5: as faixas escuras na arte saem cortadas.' : '');
+    liga.onchange = () => { quando.disabled = !liga.checked; atualizar(); };
+
     const atualizar = () => {
       const d = form.d.value;
+      agenda.hidden = d !== 'APROVADO';
+      el.classList.toggle('recorte', d === 'APROVADO' && liga.checked);
       const exige = d && d !== 'APROVADO';
       $('.consid__rotulo', form).innerHTML = exige
         ? (d === 'ALTERACOES' ? 'O que precisa mudar? <em>(obrigatório)</em>' : 'Por que não foi aprovado? <em>(obrigatório)</em>')
         : 'Considerações <em>(opcional)</em>';
       txt.placeholder = exige ? 'Ex.: trocar a foto do card 2, a legenda está longa…' : 'Escreva aqui o que achou ou um recado para o time.';
-      const ok = d && (!exige || txt.value.trim().length > 2);
+      const semData = d === 'APROVADO' && liga.checked && !quando.value;
+      const ok = d && (!exige || txt.value.trim().length > 2) && !semData;
       btn.disabled = !ok;
       btn.dataset.d = d || '';
-      btn.textContent = !d ? 'Escolha uma opção' : (ok ? `Enviar: ${ROTULO[d]}` : 'Escreva as considerações');
+      btn.textContent = !d ? 'Escolha uma opção' : semData ? 'Escolha a data da publicação'
+        : (ok ? (d === 'APROVADO' && liga.checked ? 'Aprovar e agendar' : `Enviar: ${ROTULO[d]}`) : 'Escreva as considerações');
       sessionStorage.setItem(rascunho, JSON.stringify({ d, t: txt.value }));
     };
     form.addEventListener('change', atualizar);
     txt.addEventListener('input', atualizar);
+    quando.addEventListener('input', atualizar);
     atualizar();
 
     form.onsubmit = async (ev) => {
@@ -270,7 +285,9 @@
       const d = form.d.value;
       btn.disabled = true; btn.textContent = 'Enviando…'; err.textContent = '';
       try {
-        await apiPost({ action: 'responder', pecaId: p.id, decisao: d, consideracoes: txt.value.trim(), aprovador: demo ? 'Isaac' : cfg.nome });
+        const publicarEm = d === 'APROVADO' && liga.checked && quando.value ? new Date(quando.value).toISOString() : '';
+        await apiPost({ action: 'responder', pecaId: p.id, decisao: d, consideracoes: txt.value.trim(), aprovador: demo ? 'Isaac' : cfg.nome, publicarEm });
+        estado.agendamentos = null;
         sessionStorage.removeItem(rascunho);
         estado.historico = null;
         el.classList.add('saindo');
@@ -279,7 +296,7 @@
           atualizarBadge(estado.pecas.length);
           render();
         }, 260);
-        toast(`${ROTULO[d]}: resposta enviada ✓`);
+        toast(publicarEm ? `Aprovado e agendado para ${dataCurta(publicarEm)} ✓` : `${ROTULO[d]}: resposta enviada ✓`);
       } catch (e) {
         err.textContent = /já foi respondida/.test(e.message)
           ? e.message + '. Atualizando a lista…'
@@ -303,6 +320,7 @@
       img.decoding = 'async';
       img.alt = `${formato === 'stories' ? 'Stories' : 'Arte'} ${imgs.length > 1 ? i + 1 + ' de ' + imgs.length : ''}`.trim();
       carregarImagem(img, im);
+      img.addEventListener('load', () => s.classList.toggle('slide--alto', formato !== 'stories' && img.naturalHeight / img.naturalWidth > 1.26));
       img.onclick = () => abrirViewer(img.src, img.alt);
       s.append(img);
       trilho.append(s);
@@ -338,17 +356,26 @@
   // ---------- Respondidas ----------
   async function renderHistorico() {
     const lista = $('#lista');
-    if (!estado.historico) {
+    if (!estado.historico || !estado.agendamentos) {
       lista.innerHTML = '<div class="esqueleto" style="height:120px"></div><div class="esqueleto" style="height:120px"></div>';
-      try { estado.historico = (await api('historico', { limite: 40 })).itens; }
-      catch (e) { lista.innerHTML = `<div class="vazio"><h2>Não consegui carregar</h2><p>${esc(e.message)}</p></div>`; return; }
+      try {
+        const [h, a] = await Promise.all([api('historico', { limite: 40 }), api('agendamentos', { limite: 60 })]);
+        estado.historico = h.itens; estado.agendamentos = a;
+      } catch (e) { lista.innerHTML = `<div class="vazio"><h2>Não consegui carregar</h2><p>${esc(e.message)}</p></div>`; return; }
     }
     if (estado.aba !== 'respondidas') return;
     if (!estado.historico.length) {
       lista.innerHTML = '<div class="vazio"><div class="grande">🗂️</div><h2>Nada respondido ainda</h2><p>As respostas enviadas por aqui aparecem nesta aba.</p></div>';
       return;
     }
-    lista.innerHTML = estado.historico.map(r => {
+    const ags = estado.agendamentos.itens || [];
+    const ativos = ags.filter(a => /AGENDADO|PUBLICANDO|ERRO|PARCIAL/.test(a.status));
+    const feitos = ags.filter(a => a.status === 'PUBLICADO').slice(0, 5);
+    const comAgenda = new Set(ags.filter(a => a.status !== 'CANCELADO').map(a => a.pecaId));
+    const htmlAg = (ativos.length || feitos.length) ? `<h3 class="secao">Publicações agendadas</h3>
+      ${estado.agendamentos.instagramConectado ? '' : '<p class="aviso-ig">O Instagram ainda não foi conectado. As publicações ficam agendadas e só saem depois da conexão.</p>'}
+      ${[...ativos.sort((x, y) => x.publicarEm < y.publicarEm ? -1 : 1), ...feitos].map(cardAgendamento).join('')}` : '';
+    lista.innerHTML = htmlAg + '<h3 class="secao">Respostas</h3>' + estado.historico.map(r => {
       const cls = /^APROVADO/.test(r.decisao) ? 'ok' : /ALTERA/.test(r.decisao) ? 'alt' : 'nao';
       const quando = new Date(r.quando);
       const q = isNaN(quando) ? r.quando : quando.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -357,9 +384,55 @@
         <p class="resp__titulo">${esc(String(r.titulo || r.pasta).replace(/^#\d+\s*/, ''))}</p>
         ${r.consideracoes ? `<p class="resp__consid">“${esc(r.consideracoes)}”</p>` : ''}
         <p class="resp__claudin">${r.processado ? '✓ Claudin: ' + esc(r.processado) : '⏳ Aguardando o Claudin dar sequência'}</p>
+        ${/^APROVADO/.test(r.decisao) && pecaDoLink(r.link) && !comAgenda.has(pecaDoLink(r.link))
+          ? `<div class="ag__acoes"><input type="datetime-local" step="300" data-peca="${esc(pecaDoLink(r.link))}"><button class="btn btn--small" data-acao="agendar" data-peca="${esc(pecaDoLink(r.link))}">Agendar publicação</button></div>` : ''}
       </article>`;
     }).join('');
+    ligarAcoesAgendamento(lista);
   }
+
+  const ROT_AG = { AGENDADO: ['Agendado', 'agendado'], PUBLICANDO: ['Publicando…', 'agendado'], PUBLICADO: ['Publicado', 'publicado'],
+    ERRO: ['Não publicou', 'erro'], PARCIAL: ['Publicou em parte', 'erro'] };
+  function cardAgendamento(a) {
+    const [rot, cls] = ROT_AG[a.status] || [a.status, 'agendado'];
+    const editavel = /AGENDADO|ERRO/.test(a.status);
+    return `<article class="ag">
+      <div class="ag__topo"><span>${esc(a.cliente)} · agendado por ${esc(a.por)}</span><span class="estado estado--${cls}">${esc(rot)}</span></div>
+      <p class="ag__titulo">${esc(String(a.titulo || a.pasta).replace(/^#\d+\s*/, ''))}</p>
+      <p class="ag__quando">📅 ${esc(dataLonga(a.publicarEm))}</p>
+      ${a.resultado ? `<p class="ag__res">${esc(a.resultado)}</p>` : ''}
+      ${a.link ? `<p class="ag__res"><a href="${esc(a.link)}" target="_blank" rel="noopener">Ver no Instagram</a></p>` : ''}
+      ${editavel ? `<div class="ag__acoes">
+        <input type="datetime-local" step="300" value="${esc(paraInputLocal(a.publicarEm))}" data-peca="${esc(a.pecaId)}">
+        <button class="btn btn--small" data-acao="agendar" data-peca="${esc(a.pecaId)}">Mudar horário</button>
+        <button class="btn btn--small btn--ghost" data-acao="cancelar" data-id="${esc(a.id)}">Cancelar</button></div>` : ''}
+    </article>`;
+  }
+  function ligarAcoesAgendamento(lista) {
+    lista.querySelectorAll('[data-acao]').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try {
+        if (b.dataset.acao === 'cancelar') {
+          await apiPost({ action: 'cancelar-agendamento', id: b.dataset.id, aprovador: demo ? 'Isaac' : cfg.nome });
+          toast('Agendamento cancelado');
+        } else {
+          const v = b.parentElement.querySelector('input').value;
+          if (!v) { toast('Escolha a data e a hora'); b.disabled = false; return; }
+          await apiPost({ action: 'agendar', pecaId: b.dataset.peca, publicarEm: new Date(v).toISOString(), aprovador: demo ? 'Isaac' : cfg.nome });
+          toast(`Agendado para ${dataCurta(new Date(v).toISOString())} ✓`);
+        }
+        estado.agendamentos = null; renderHistorico();
+      } catch (e) { toast('Não deu: ' + e.message); b.disabled = false; }
+    });
+  }
+  function pecaDoLink(l) { return (String(l || '').match(/folders\/([\w-]{10,})/) || [])[1] || ''; }
+  function paraInputLocal(iso) {
+    const d = new Date(iso); if (isNaN(d)) return '';
+    const z = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
+  }
+  function dataCurta(iso) { return new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); }
+  function dataLonga(iso) { return new Date(iso).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: 'long', hour: '2-digit', minute: '2-digit' }); }
 
   // ---------- Notificações ----------
   function podeNotificar() { return 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window; }
@@ -457,7 +530,7 @@
     const arte = (txt, cor1, cor2, w = 1080, h = 1440) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${cor1}"/><stop offset="1" stop-color="${cor2}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/><circle cx="${w * .72}" cy="${h * .3}" r="${w * .22}" fill="#fff" opacity=".18"/><text x="80" y="${h - 220}" font-family="Georgia,serif" font-size="92" fill="#fff">${txt}</text><text x="80" y="${h - 120}" font-family="Arial" font-size="40" fill="#fff" opacity=".8">Prévia de demonstração</text></svg>`);
     let pecas = [
-      { id: 'd1', pasta: '2026-12-16_feed_advento', cliente: 'Cliente Exemplo', tipo: 'feed', titulo: '#1 Preparar o coração no Advento', agendado: '16/12/2026 (ter), 19h', canvas: 'https://claude.ai/',
+      { id: 'd1', pasta: '2026-12-16_feed_advento', cliente: 'Cliente Exemplo', tipo: 'feed', titulo: '#1 Preparar o coração no Advento', agendado: '16/12/2026 (ter), 19h', sugestao: '2026-12-16T22:00:00.000Z', canvas: 'https://claude.ai/',
         legenda: 'O Advento é tempo de arrumar a casa por dentro. ✨\n\nQue tal separar 5 minutos hoje para silenciar e preparar o coração?\n\nConta pra gente nos comentários: o que você quer entregar neste Natal?\n\n#advento #natal #fé',
         atencao: ['O jovem usa o cordão com a cruz virado para as costas. Vocês aceitam ou pedem nova foto?'],
         imagens: [{ id: 'a', papel: 'feed', url: arte('Preparar o coração', '#F49234', '#7A3B12') }, { id: 'b', papel: 'stories', url: arte('Preparar o coração', '#F49234', '#7A3B12', 1080, 1920) }] },
@@ -468,20 +541,29 @@
         legenda: 'Servir é o jeito mais bonito de esperar. Feliz Natal! 🎄', atencao: [],
         imagens: [{ id: 'e', papel: 'feed', url: arte('Servir', '#B23A3A', '#3A1010') }, { id: 'f', papel: 'stories', url: arte('Servir', '#B23A3A', '#3A1010', 1080, 1920) }] }
     ];
-    const hist = [];
+    const hist = [], ags = [];
     const espera = (ms) => new Promise(r => setTimeout(r, ms));
     return {
       async api(action) {
         await espera(350);
         if (action === 'pendentes') return { count: pecas.length, pecas };
         if (action === 'historico') return { itens: hist };
+        if (action === 'agendamentos') return { itens: ags, instagramConectado: true, feedModo: 'recortar' };
         return { ok: true };
       },
       async post(b) {
         await espera(600);
+        if (b.action === 'cancelar-agendamento') { ags.find(a => a.id === b.id).status = 'CANCELADO'; return { ok: true }; }
+        if (b.action === 'agendar') {
+          const a = ags.find(x => x.pecaId === b.pecaId && x.status !== 'CANCELADO');
+          if (a) { a.publicarEm = b.publicarEm; a.status = 'AGENDADO'; }
+          else { const h = hist.find(x => x.link?.includes(b.pecaId)); ags.unshift({ id: 'g' + Date.now(), pecaId: b.pecaId, cliente: h?.cliente || '', titulo: h?.titulo || '', publicarEm: b.publicarEm, status: 'AGENDADO', por: 'Isaac' }); }
+          return { ok: true };
+        }
         const p = pecas.find(x => x.id === b.pecaId);
         pecas = pecas.filter(x => x.id !== b.pecaId);
-        hist.unshift({ quando: new Date().toISOString(), cliente: p.cliente, titulo: p.titulo, decisao: ROTULO[b.decisao].toUpperCase(), consideracoes: b.consideracoes, aprovador: 'Isaac', processado: '' });
+        hist.unshift({ quando: new Date().toISOString(), cliente: p.cliente, titulo: p.titulo, decisao: ROTULO[b.decisao].toUpperCase(), consideracoes: b.consideracoes, aprovador: 'Isaac', processado: '', link: 'https://drive.google.com/drive/folders/' + p.id + '0000000000' });
+        if (b.publicarEm) ags.unshift({ id: 'g' + Date.now(), pecaId: p.id + '0000000000', cliente: p.cliente, titulo: p.titulo, publicarEm: b.publicarEm, status: 'AGENDADO', por: 'Isaac' });
         return { ok: true };
       }
     };

@@ -133,6 +133,11 @@
           <label class="opcao opcao--nao"><input type="radio" name="d" value="NAO_APROVADO"><span><i aria-hidden="true">✕</i>Não aprovado</span></label>
         </div>
       </fieldset>
+      <div class="agenda" hidden>
+        <label class="agenda__liga"><input type="checkbox" name="agendar" checked> Publicar no Instagram em</label>
+        <input type="datetime-local" name="quando" class="agenda__quando" step="300">
+        <p class="agenda__nota"></p>
+      </div>
       <label class="consid">
         <span class="consid__rotulo">Considerações <em>(opcional)</em></span>
         <textarea rows="3" placeholder="Escreva aqui o que achou, o que mudar ou um recado para o time."></textarea>

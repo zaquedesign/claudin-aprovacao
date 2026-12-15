@@ -38,6 +38,8 @@ function doGet(e) {
       case 'historico': return historico_(Number(p.limite) || 30);
       case 'imagem': return imagemBase64_(p.id);
       case 'push-estado': return pushEstado_();
+      case 'agendamentos': return listarAgendamentos_(Number(p.limite) || 60);
+      case 'devidos': return devidos_();
       case 'ping': return { ok: true, aprovadores: CONFIG.APROVADORES,
         vapidPublica: PropertiesService.getScriptProperties().getProperty('VAPID_PUB') || '' };
       default: throw new Error('Ação desconhecida');
@@ -54,6 +56,10 @@ function doPost(e) {
       case 'inscrever': return salvarInscricaoPush_(body);
       case 'desinscrever': return removerInscricoes_(body);
       case 'vapid-salvar': return salvarVapid_(body);
+      case 'agendar': return agendar_(body);
+      case 'cancelar-agendamento': return cancelarAgendamento_(body);
+      case 'publicar': return publicar_(body);
+      case 'falhou': return registrarFalha_(body);
       default: throw new Error('Ação desconhecida');
     }
   });
@@ -81,7 +87,7 @@ function pastaClientes_() {
 }
 
 // Sobe este número quando mudar os campos das peças (invalida o cache antigo).
-var FORMATO_CACHE = 4;
+var FORMATO_CACHE = 5;
 
 function listarPendentes_(forcar) {
   if (!forcar) {
@@ -157,6 +163,7 @@ function coletar_() {
       titulo: (md.match(/^#\s*PUBLICAR\s*[—-]\s*(.+)$/m) || [])[1] || p.name,
       modelo: (campo_(md, 'Peça').match(/modelo\s+(M\d+)/i) || [])[1] || '',
       agendado: limpar_(campo_(md, 'Data/horário')),
+      sugestao: dataSugerida_(campo_(md, 'Data/horário')),
       canvas: (campo_(md, 'Canvas editável').match(/https:\/\/claude\.ai\/\S+/) || [])[0] || '',
       status: limpar_(campo_(md, 'Status')),
       legenda: textos[2 * i] || '', altText: textos[2 * i + 1] || '',
@@ -324,6 +331,8 @@ function registrarResposta_(b) {
   if (CONFIG.APROVADORES.indexOf(b.aprovador) < 0) throw new Error('Aprovador desconhecido');
   var consid = String(b.consideracoes || '').trim().slice(0, 4000);
   if (b.decisao !== 'APROVADO' && !consid) throw new Error('Escreva as considerações');
+  var publicarEm = null;
+  if (b.decisao === 'APROVADO' && b.publicarEm) publicarEm = validarData_(b.publicarEm);
 
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -360,7 +369,8 @@ function registrarResposta_(b) {
       c.count = c.pecas.length;
       gravarCache_(c);
     }
-    return { status: limpar_(novoStatus) };
+    var ag = publicarEm ? gravarAgendamento_(b.pecaId, publicarEm, b.aprovador) : null;
+    return { status: limpar_(novoStatus), agendamento: ag };
   } finally { lock.releaseLock(); }
 }
 
@@ -450,4 +460,268 @@ function configurar() {
 function trocarToken() {
   PropertiesService.getScriptProperties().deleteProperty('TOKEN');
   configurar();
+}
+
+
+// ---------- Agendamento e publicação no Instagram ----------
+// Quem aprova escolhe data/hora no app. O robô "Publicar agendados" (GitHub Actions, a cada 5 min)
+// pergunta o que venceu (devidos), converte as artes em JPG, hospeda por alguns minutos e chama
+// "publicar". A publicação no Instagram é feita AQUI, com o token guardado nas Propriedades do script
+// (IG_TOKEN), via "API do Instagram com login do Instagram" (graph.instagram.com).
+var IG = { API: 'https://graph.instagram.com/v23.0', MIDIA_OK: 'https://raw.githubusercontent.com/zaquedesign/claudin-aprovacao/' };
+var AG_COLS = ['ID', 'Peça (id da pasta)', 'Cliente', 'Pasta', 'Título', 'Publicar em', 'Status', 'Agendado por',
+  'Agendado em', 'Resultado', 'Link no Instagram'];
+
+// "16/12/2026 (ter), 19h" -> ISO no fuso de Brasília; '' se não entender.
+function dataSugerida_(texto) {
+  var m = String(texto || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})[^\d]*?(\d{1,2})\s*h\s*(\d{2})?/i) ||
+    String(texto || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})[^\d]*?(\d{1,2}):(\d{2})/);
+  if (!m) return '';
+  var d = Utilities.parseDate(m[3] + '-' + m[2] + '-' + m[1] + ' ' + m[4] + ':' + (m[5] || '00'), CONFIG.FUSO, 'yyyy-M-d H:mm');
+  return d.toISOString();
+}
+
+function validarData_(iso) {
+  var d = new Date(iso);
+  if (isNaN(d.getTime())) throw new Error('Data/hora inválida');
+  if (d.getTime() < Date.now() + 10 * 60000) throw new Error('Escolha um horário pelo menos 10 minutos à frente');
+  if (d.getTime() > Date.now() + 75 * 86400000) throw new Error('Escolha uma data nos próximos 75 dias');
+  return d;
+}
+
+function abaAgendamentos_() {
+  var ss = planilha_().getParent();
+  var sh = ss.getSheetByName('Agendamentos');
+  if (sh) return sh;
+  sh = ss.insertSheet('Agendamentos');
+  sh.appendRow(AG_COLS);
+  sh.setFrozenRows(1);
+  sh.getRange('F:F').setNumberFormat('dd/MM/yyyy HH:mm');
+  sh.getRange('I:I').setNumberFormat('dd/MM/yyyy HH:mm');
+  return sh;
+}
+
+function linhasAg_() {
+  var sh = abaAgendamentos_(), n = sh.getLastRow();
+  if (n < 2) return [];
+  return sh.getRange(2, 1, n - 1, AG_COLS.length).getValues().map(function (r, i) {
+    return { linha: i + 2, id: String(r[0]), pecaId: r[1], cliente: r[2], pasta: r[3], titulo: r[4],
+      publicarEm: r[5] instanceof Date ? r[5].toISOString() : String(r[5]), status: r[6], por: r[7],
+      em: r[8] instanceof Date ? r[8].toISOString() : String(r[8]), resultado: r[9], link: r[10] };
+  });
+}
+
+function atualizarAg_(linha, campos) {
+  var sh = abaAgendamentos_();
+  Object.keys(campos).forEach(function (k) {
+    var col = { publicarEm: 6, status: 7, por: 8, em: 9, resultado: 10, link: 11 }[k];
+    sh.getRange(linha, col).setValue(campos[k]);
+  });
+}
+
+function infoPeca_(pecaId) {
+  var pasta = DriveApp.getFolderById(pecaId);
+  var arq = pasta.getFilesByName('PUBLICAR.md');
+  if (!arq.hasNext()) throw new Error('PUBLICAR.md não encontrado');
+  var file = arq.next(), md = file.getBlob().getDataAsString('UTF-8');
+  return { pasta: pasta, file: file, md: md, status: limpar_(campo_(md, 'Status')),
+    titulo: (md.match(/^#\s*PUBLICAR\s*[—-]\s*(.+)$/m) || [])[1] || pasta.getName(),
+    cliente: pasta.getParents().next().getParents().next().getName() };
+}
+
+// Cria ou muda o agendamento de uma peça (só se estiver APROVADA e ainda não publicada).
+function gravarAgendamento_(pecaId, data, por) {
+  var info = infoPeca_(pecaId);
+  if (!/^APROVADO/i.test(info.status)) throw new Error('Só dá para agendar peça aprovada (status: ' + info.status + ')');
+  var ativo = linhasAg_().filter(function (a) { return a.pecaId === pecaId && /AGENDADO|PUBLICANDO|ERRO/.test(a.status); })[0];
+  if (ativo && ativo.status === 'PUBLICANDO') throw new Error('Esta peça está sendo publicada agora');
+  if (ativo) {
+    atualizarAg_(ativo.linha, { publicarEm: data, status: 'AGENDADO', por: por, em: new Date(), resultado: '' });
+    return { id: ativo.id, publicarEm: data.toISOString() };
+  }
+  var id = Utilities.getUuid().slice(0, 8);
+  abaAgendamentos_().appendRow([id, pecaId, info.cliente, info.pasta.getName(), info.titulo, data, 'AGENDADO', por, new Date(), '', '']);
+  return { id: id, publicarEm: data.toISOString() };
+}
+
+function agendar_(b) {
+  if (CONFIG.APROVADORES.indexOf(b.aprovador) < 0 && b.aprovador !== 'Zaquê') throw new Error('Quem está agendando?');
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try { return gravarAgendamento_(b.pecaId, validarData_(b.publicarEm), b.aprovador); }
+  finally { lock.releaseLock(); }
+}
+
+function cancelarAgendamento_(b) {
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    var a = linhasAg_().filter(function (x) { return x.id === String(b.id); })[0];
+    if (!a) throw new Error('Agendamento não encontrado');
+    if (!/AGENDADO|ERRO/.test(a.status)) throw new Error('Não dá para cancelar (status: ' + a.status + ')');
+    atualizarAg_(a.linha, { status: 'CANCELADO', resultado: 'Cancelado por ' + (b.aprovador || '?') + ' em ' +
+      Utilities.formatDate(new Date(), CONFIG.FUSO, 'dd/MM/yyyy HH:mm') });
+    return { ok: true };
+  } finally { lock.releaseLock(); }
+}
+
+function listarAgendamentos_(limite) {
+  var props = PropertiesService.getScriptProperties();
+  var lista = linhasAg_().reverse().slice(0, limite).map(function (a) { delete a.linha; return a; });
+  return { itens: lista, instagramConectado: !!props.getProperty('IG_TOKEN'),
+    feedModo: props.getProperty('FEED_MODO') || 'recortar' };
+}
+
+// Artes da peça para publicar: 01.png, 02.png… (feed/carrossel) e 01-stories.png… (stories)
+function artesDaPeca_(pasta) {
+  var feed = [], stories = [], porNome = {}, it = pasta.getFiles();
+  while (it.hasNext()) {
+    var f = it.next(), n = f.getName();
+    if (!/^\d{2}(-stories)?\.(png|jpe?g)$/i.test(n) || f.isTrashed()) continue;
+    if (!porNome[n] || f.getDateCreated() > porNome[n].getDateCreated()) porNome[n] = f; // mais nova ganha
+  }
+  Object.keys(porNome).sort().forEach(function (n) {
+    (/-stories/i.test(n) ? stories : feed).push({ id: porNome[n].getId(), nome: n });
+  });
+  return { feed: feed, stories: stories };
+}
+
+// Robô: o que já venceu? Marca como PUBLICANDO para não sair duas vezes.
+function devidos_() {
+  var props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('IG_TOKEN')) return { itens: [], aviso: 'Instagram não conectado (IG_TOKEN)' };
+  renovarTokenSePreciso_();
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    var agora = Date.now(), out = [];
+    linhasAg_().forEach(function (a) {
+      if (a.status === 'PUBLICANDO' && agora - new Date(a.em).getTime() > 30 * 60000) {
+        atualizarAg_(a.linha, { status: 'ERRO', resultado: 'O robô não terminou em 30 min. Confira no Instagram antes de reagendar.' });
+      }
+      if (a.status !== 'AGENDADO' || new Date(a.publicarEm).getTime() > agora) return;
+      if (agora - new Date(a.publicarEm).getTime() > 2 * 3600000) {   // nunca publica com mais de 2 h de atraso
+        atualizarAg_(a.linha, { status: 'ERRO', resultado: 'Passou do horário sem publicar (robô ou Instagram fora do ar). Escolha um novo horário.' });
+        return;
+      }
+      var info;
+      try { info = infoPeca_(a.pecaId); } catch (e) { atualizarAg_(a.linha, { status: 'ERRO', resultado: String(e.message) }); return; }
+      if (!/^APROVADO/i.test(info.status)) {
+        atualizarAg_(a.linha, { status: 'CANCELADO', resultado: 'A peça não está mais aprovada (' + info.status + ')' });
+        return;
+      }
+      var artes = artesDaPeca_(info.pasta);
+      var leg = info.pasta.getFilesByName('legenda.txt');
+      atualizarAg_(a.linha, { status: 'PUBLICANDO', em: new Date() });
+      out.push({ id: a.id, titulo: a.titulo, legenda: leg.hasNext() ? leg.next().getBlob().getDataAsString('UTF-8').trim() : '',
+        feed: (props.getProperty('FEED_MODO') || 'recortar') === 'manual' ? [] : artes.feed,
+        stories: artes.stories, recorteFeed: '4:5' });
+    });
+    return { itens: out };
+  } finally { lock.releaseLock(); }
+}
+
+function ig_(metodo, caminho, params) {
+  var token = PropertiesService.getScriptProperties().getProperty('IG_TOKEN');
+  var opts = { method: metodo, muteHttpExceptions: true };
+  params = params || {};
+  params.access_token = token;
+  var url = IG.API + caminho;
+  if (metodo === 'get') url += '?' + Object.keys(params).map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
+  else opts.payload = params;
+  var r = UrlFetchApp.fetch(url, opts), j = JSON.parse(r.getContentText() || '{}');
+  if (r.getResponseCode() >= 400 || j.error) {
+    throw new Error('Instagram: ' + ((j.error && (j.error.error_user_msg || j.error.message)) || r.getResponseCode()));
+  }
+  return j;
+}
+
+function esperarContainer_(id) {
+  for (var i = 0; i < 30; i++) {
+    var s = ig_('get', '/' + id, { fields: 'status_code' }).status_code;
+    if (s === 'FINISHED') return;
+    if (s === 'ERROR' || s === 'EXPIRED') throw new Error('Instagram recusou a imagem (' + s + ')');
+    Utilities.sleep(3000);
+  }
+  throw new Error('Instagram demorou demais para processar a imagem');
+}
+
+function publicarContainer_(criacao) {
+  esperarContainer_(criacao);
+  var m = ig_('post', '/me/media_publish', { creation_id: criacao });
+  var link = '';
+  try { link = ig_('get', '/' + m.id, { fields: 'permalink' }).permalink || ''; } catch (e) { /* sem link */ }
+  return { id: m.id, link: link };
+}
+
+// Robô: imagens já em JPG numa URL pública temporária -> publica no Instagram.
+function publicar_(b) {
+  var a = linhasAg_().filter(function (x) { return x.id === String(b.id); })[0];
+  if (!a || a.status !== 'PUBLICANDO') throw new Error('Agendamento não está em publicação');
+  var urls = (b.feed || []).concat(b.stories || []);
+  urls.forEach(function (u) { if (String(u).indexOf(IG.MIDIA_OK) !== 0) throw new Error('URL de imagem não permitida'); });
+  var feitos = [], erros = [];
+  try {
+    if ((b.feed || []).length === 1) {
+      var c = ig_('post', '/me/media', { image_url: b.feed[0], caption: b.legenda || '' }).id;
+      feitos.push(publicarContainer_(c));
+    } else if ((b.feed || []).length > 1) {
+      var filhos = b.feed.slice(0, 10).map(function (u) {
+        var id = ig_('post', '/me/media', { image_url: u, is_carousel_item: 'true' }).id;
+        esperarContainer_(id);
+        return id;
+      });
+      var car = ig_('post', '/me/media', { media_type: 'CAROUSEL', children: filhos.join(','), caption: b.legenda || '' }).id;
+      feitos.push(publicarContainer_(car));
+    }
+  } catch (e) { erros.push('Feed: ' + e.message); }
+  (b.stories || []).forEach(function (u, i) {
+    try {
+      var s = ig_('post', '/me/media', { image_url: u, media_type: 'STORIES' }).id;
+      feitos.push(publicarContainer_(s));
+    } catch (e) { erros.push('Stories ' + (i + 1) + ': ' + e.message); }
+  });
+  var quando = Utilities.formatDate(new Date(), CONFIG.FUSO, 'dd/MM/yyyy HH:mm');
+  var link = (feitos[0] || {}).link || '';
+  var status = erros.length ? (feitos.length ? 'PARCIAL' : 'ERRO') : 'PUBLICADO';
+  atualizarAg_(a.linha, { status: status, resultado: erros.length ? erros.join(' | ') : 'Publicado em ' + quando, link: link });
+  if (feitos.length) marcarPublicado_(a.pecaId, quando, feitos, erros);
+  return { status: status, publicados: feitos, erros: erros };
+}
+
+function registrarFalha_(b) {
+  var a = linhasAg_().filter(function (x) { return x.id === String(b.id); })[0];
+  if (!a) throw new Error('Agendamento não encontrado');
+  atualizarAg_(a.linha, { status: 'ERRO', resultado: String(b.erro || 'Falha no robô').slice(0, 500) });
+  return { ok: true };
+}
+
+function marcarPublicado_(pecaId, quando, feitos, erros) {
+  var info = infoPeca_(pecaId), md = info.md;
+  var novo = '**PUBLICADO** em ' + quando + ' (app)';
+  md = md.replace(/^(\|\s*Status\s*\|\s*)(.*?)(\s*\|\s*)$/mi, '$1' + novo + '$3');
+  var linhas = feitos.map(function (f) { return '- ' + quando + ' · publicado · ' + (f.link || f.id); })
+    .concat(erros.map(function (e) { return '- ' + quando + ' · ERRO · ' + e; }));
+  if (/^##\s*Publicação \(app\)/mi.test(md)) md = md.replace(/\s*$/, '\n' + linhas.join('\n') + '\n');
+  else md = md.replace(/\s*$/, '\n\n## Publicação (app)\n' + linhas.join('\n') + '\n');
+  info.file.setContent(md);
+}
+
+// Token do Instagram vale 60 dias; renova uma vez por semana (chamado pelo robô).
+function renovarTokenSePreciso_() {
+  var props = PropertiesService.getScriptProperties();
+  var ult = Number(props.getProperty('IG_TOKEN_RENOVADO') || 0);
+  if (Date.now() - ult < 7 * 86400000) return;
+  try {
+    var r = UrlFetchApp.fetch('https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=' +
+      encodeURIComponent(props.getProperty('IG_TOKEN')), { muteHttpExceptions: true });
+    var j = JSON.parse(r.getContentText() || '{}');
+    if (j.access_token) props.setProperties({ IG_TOKEN: j.access_token, IG_TOKEN_RENOVADO: String(Date.now()) });
+  } catch (e) { Logger.log('Renovar token: ' + e); }
+}
+
+// Rode no editor depois de colar o IG_TOKEN nas Propriedades do script: confere a conta conectada.
+function testarInstagram() {
+  var j = ig_('get', '/me', { fields: 'user_id,username,account_type' });
+  Logger.log('Instagram conectado: @' + j.username + ' (' + j.account_type + ')');
+  PropertiesService.getScriptProperties().setProperty('IG_TOKEN_RENOVADO', '0');
+  renovarTokenSePreciso_();
+  Logger.log('Token renovado e guardado. Pronto para publicar.');
 }

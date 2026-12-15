@@ -264,3 +264,31 @@ button { cursor: pointer; }
   .lista { max-width: 620px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Agendamento */
+.agenda { display: grid; gap: 8px; padding: 12px; border-radius: 12px; background: var(--ok-bg, #eef8f0); margin: 4px 0 12px; }
+.agenda__liga { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
+.agenda__liga input { width: 18px; height: 18px; accent-color: var(--accent); }
+.agenda__quando { font: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: inherit; }
+.agenda__quando:disabled { opacity: .5; }
+.agenda__nota { margin: 0; font-size: 12.5px; color: var(--muted); }
+/* Faixas que o Instagram corta no feed (3:4 -> 4:5) */
+.card.recorte .slide--alto { position: relative; }
+.card.recorte .slide--alto::before, .card.recorte .slide--alto::after {
+  content: ''; position: absolute; left: 0; right: 0; height: 3.125%; background: rgba(0,0,0,.55); pointer-events: none;
+}
+.card.recorte .slide--alto::before { top: 0; border-bottom: 1px dashed rgba(255,255,255,.8); }
+.card.recorte .slide--alto::after { bottom: 0; border-top: 1px dashed rgba(255,255,255,.8); }
+/* Lista de agendadas (aba Respondidas) */
+.secao { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 8px 4px; }
+.ag { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; background: var(--surface); margin-bottom: 10px; display: grid; gap: 6px; }
+.ag__topo { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--muted); }
+.ag__titulo { margin: 0; font-weight: 600; }
+.ag__quando { margin: 0; font-size: 15px; }
+.ag__res { margin: 0; font-size: 12.5px; color: var(--muted); }
+.ag__acoes { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ag__acoes input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: inherit; }
+.estado--agendado { background: #e8f0ff; color: #1d4ed8; }
+.estado--publicado { background: #e6f6ea; color: #15803d; }
+.estado--erro { background: #fdecec; color: #b91c1c; }
+.aviso-ig { border-radius: 12px; padding: 10px 12px; background: #fff7e6; color: #8a5a00; font-size: 13px; margin-bottom: 10px; }

@@ -1,0 +1,26 @@
+name: Publicar agendados
+# A cada 5 minutos publica no Instagram as peças aprovadas cujo horário chegou.
+# O token do Instagram fica só no backend (Apps Script); aqui só convertemos as artes para JPG.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+concurrency: { group: publicar, cancel-in-progress: false }
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm install --no-save sharp@0.33
+        working-directory: robo
+      - run: node robo/publicar.mjs
+        env:
+          API_URL: ${{ secrets.API_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
