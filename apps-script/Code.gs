@@ -177,11 +177,23 @@ function achar_(lista, nome) {
   return (lista || []).filter(function (f) { return f.name === nome; })[0];
 }
 
+// Baixa vários arquivos de texto em paralelo (bem mais rápido que um por um).
 function baixarTextos_(ids) {
-  return ids.map(function (id) {
-    if (!id) return '';
-    try { return DriveApp.getFileById(id).getBlob().getDataAsString('UTF-8'); } catch (e) { return ''; }
+  var tk = ScriptApp.getOAuthToken();
+  var reqs = [], idx = [];
+  ids.forEach(function (id, i) {
+    if (!id) return;
+    idx.push(i);
+    reqs.push({ url: 'https://www.googleapis.com/drive/v3/files/' + id + '?alt=media&supportsAllDrives=true',
+      headers: { Authorization: 'Bearer ' + tk }, muteHttpExceptions: true });
   });
+  var out = ids.map(function () { return ''; });
+  for (var i = 0; i < reqs.length; i += 50) {
+    UrlFetchApp.fetchAll(reqs.slice(i, i + 50)).forEach(function (r, k) {
+      if (r.getResponseCode() === 200) out[idx[i + k]] = r.getContentText('UTF-8');
+    });
+  }
+  return out;
 }
 
 // Cache em pedaços (limite de 100 KB por chave)
@@ -269,7 +281,12 @@ function registrarResposta_(b) {
     var cliente = pasta.getParents().next().getParents().next().getName();
     planilha_().appendRow([new Date(), cliente, pasta.getName(), (md.match(/^#\s*PUBLICAR\s*[—-]\s*(.+)$/m) || [])[1] || '',
       rotulo, consid, b.aprovador, pasta.getUrl(), '']);
-    limparCache_();
+    var c = lerCache_();
+    if (c) {
+      c.pecas = c.pecas.filter(function (x) { return x.id !== b.pecaId; });
+      c.count = c.pecas.length;
+      gravarCache_(c);
+    }
     return { status: limpar_(novoStatus) };
   } finally { lock.releaseLock(); }
 }
