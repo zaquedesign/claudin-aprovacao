@@ -225,6 +225,7 @@ function campo_(md, nome) {
 function limpar_(s) { return String(s || '').replace(/\*\*/g, '').trim(); }
 
 function pontosDeAtencao_(md) {
+  md = String(md || '').replace(/\r/g, '');
   var bloco = (md.split(/^##\s*Pendências.*$/mi)[1] || '').split(/^##\s/m)[0];
   return bloco.split('\n')
     .map(function (l) { return l.match(/^-\s*\[\s\]\s*(.+)$/); })
