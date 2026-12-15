@@ -252,14 +252,14 @@
     quando.min = paraInputLocal(new Date(Date.now() + 15 * 60000).toISOString());
     quando.value = p.sugestao && new Date(p.sugestao) > new Date(Date.now() + 15 * 60000) ? paraInputLocal(p.sugestao) : '';
     const temFeed = p.imagens.some(i => i.papel !== 'stories'), temStories = p.imagens.some(i => i.papel === 'stories');
-    nota.textContent = [temFeed ? 'Feed' + (p.imagens.filter(i => i.papel !== 'stories').length > 1 ? ' (carrossel)' : '') + ' com a legenda' : '',
-      temStories ? 'stories' : ''].filter(Boolean).join(' + ') + ' no mesmo horário. ' +
-      (temFeed ? 'No feed, o Instagram só aceita até 4:5: as faixas escuras na arte saem cortadas.' : '');
+    const notaBase = [temFeed ? 'Feed' + (p.imagens.filter(i => i.papel !== 'stories').length > 1 ? ' (carrossel)' : '') + ' com a legenda' : '',
+      temStories ? 'stories' : ''].filter(Boolean).join(' + ') + ' no mesmo horário.';
     liga.onchange = () => { quando.disabled = !liga.checked; atualizar(); };
 
     const atualizar = () => {
       const d = form.d.value;
       agenda.hidden = d !== 'APROVADO';
+      nota.textContent = notaBase + (temFeed && el.querySelector('.slide--alto') ? ' No feed, o Instagram só aceita até 4:5: as faixas escuras na arte saem cortadas.' : '');
       el.classList.toggle('recorte', d === 'APROVADO' && liga.checked);
       const exige = d && d !== 'APROVADO';
       $('.consid__rotulo', form).innerHTML = exige

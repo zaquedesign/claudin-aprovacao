@@ -2,7 +2,7 @@
 ## v1.5 — Agendamento e publicação no Instagram (15/12/2026)
 - Ao aprovar, quem aprova escolhe data e hora (padrão: "Data/horário" do PUBLICAR.md). Aba Respondidas mostra as publicações agendadas, com "Mudar horário" e "Cancelar".
 - Backend: aba "Agendamentos" na planilha de aprovações; ações agendamentos, devidos, agendar, cancelar-agendamento, publicar, falhou.
-- Robô GitHub Actions "Publicar no Instagram" (a cada 5 min): converte para JPG, hospeda temporariamente no ramo `midia` e publica feed, carrossel e stories pela API do Instagram com login do Instagram. Feed mais alto que 4:5 é recortado no centro para 4:5.
+- Robô GitHub Actions "Publicar no Instagram" (a cada 5 min): converte para JPG, hospeda temporariamente no ramo `midia` e publica feed, carrossel e stories pela API do Instagram com login do Instagram. Recorte central 4:5 só como proteção, quando a arte do feed é mais alta que 4:5 (artes em 4:5 saem inteiras; o aviso das faixas só aparece nesse caso).
 - Token do Instagram só nas Propriedades do script (IG_TOKEN), renovado automaticamente toda semana. FEED_MODO=manual faz o robô publicar só os stories.
 
 ## v1.4 — Foto de perfil do cliente na prévia (15/12/2026)

@@ -1,6 +1,6 @@
 // Robô de publicação: roda no GitHub Actions a cada 5 min (ver .github/workflows/publicar.yml).
 // 1) pergunta ao backend o que já passou da hora (devidos)
-// 2) baixa as artes, converte para JPG (o Instagram só aceita JPG) e, no feed 3:4, recorta para 4:5
+// 2) baixa as artes, converte para JPG (o Instagram só aceita JPG) e, só se a arte do feed for mais alta que 4:5, recorta pelo centro (proteção)
 // 3) hospeda os JPG por alguns minutos no branch "midia" deste repositório (URL pública direta)
 // 4) pede ao backend para publicar (o token do Instagram fica só no Apps Script)
 // 5) apaga os JPG do branch
