@@ -1,4 +1,7 @@
 # Changelog
+## v1.2 · 2026-12-15
+- No PC, o lápis abre o arquivo editável direto no app Claude desktop (Claude Design); no celular, o canvas no navegador.
+
 ## v1.1 · 2026-12-15
 - Botão redondo (lápis) no canto da arte abre o canvas da peça no Claude Design (linha "Canvas editável" do PUBLICAR.md).
 

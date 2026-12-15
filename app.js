@@ -207,7 +207,7 @@
       }
     }
     montarMidia(el, grupos[formatos[0]] || [], formatos[0]);
-    if (p.canvas) { const ed = $('.editar-design', el); ed.href = p.canvas; ed.hidden = false; }
+    if (p.canvas) { const ed = $('.editar-design', el); ed.href = linkEdicao(p.canvas); ed.hidden = false; }
 
     // Legenda (como no Instagram: 2 linhas + "mais")
     const btnMais = $('.ver-mais', el), alvo = $('.legenda__texto', el);
@@ -375,6 +375,19 @@
   }
 
   // ---------- Utilidades ----------
+  // No PC abre o arquivo editável direto no app Claude desktop (Claude Design);
+  // no celular abre o canvas no navegador.
+  function linkEdicao(url) {
+    const m = String(url).match(/claude\.ai\/artifact\/([1-9A-HJ-NP-Za-km-z]{16,24})/);
+    if (!m || /iPhone|iPad|Android/i.test(navigator.userAgent)) return url;
+    const A = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+    let n = 0n;
+    for (const ch of m[1]) n = n * 58n + BigInt(A.indexOf(ch));
+    const h = n.toString(16).padStart(32, '0');
+    if (h.length !== 32) return url;
+    return `https://claude.ai/desktop/artifact/${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  }
+
   function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
   function iniciais(n) { return n.split(/\s+/).filter(w => w.length > 2 || /^[A-Z]/.test(w)).slice(0, 2).map(w => w[0]).join('').toUpperCase(); }
   let tt;
