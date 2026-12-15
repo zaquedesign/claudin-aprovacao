@@ -15,7 +15,7 @@ var CONFIG = {
   IGNORAR: ['REMAKE', '_CALENDARIO', 'APROVACOES', '_APROVACOES'],
   APROVADORES: ['Isaac', 'André'],
   PLANILHA_NOME: 'Aprovações (app)',
-  CACHE_SEG: 120,
+  CACHE_SEG: 900,
   FUSO: 'America/Sao_Paulo',
   // @ do Instagram de cada cliente (para a prévia). Nome = nome da pasta do cliente.
   HANDLES: { 'Vem Pra Tenda Brasil': 'vempratendabrasil' }
@@ -78,70 +78,132 @@ function pastaClientes_() {
   return it.next();
 }
 
-function listarPendentes_() {
-  var cache = CacheService.getScriptCache();
-  var hit = cache.get('pendentes');
-  if (hit) return JSON.parse(hit);
-
-  var pecas = [];
-  var clientes = pastaClientes_().getFolders();
-  while (clientes.hasNext()) {
-    var cli = clientes.next();
-    if (CONFIG.IGNORAR.indexOf(cli.getName()) >= 0) continue;
-    var meses = cli.getFolders();
-    while (meses.hasNext()) {
-      var mes = meses.next();
-      if (!/^\d{4}-\d{2}$/.test(mes.getName())) continue;
-      var pastas = mes.getFolders();
-      while (pastas.hasNext()) {
-        var peca = lerPeca_(pastas.next(), cli.getName());
-        if (peca && peca.pendente) pecas.push(peca);
-      }
-    }
+function listarPendentes_(forcar) {
+  if (!forcar) {
+    var hit = lerCache_();
+    if (hit) return hit;
   }
-  pecas.sort(function (a, b) { return a.pasta < b.pasta ? -1 : 1; });
-  var out = { count: pecas.length, pecas: pecas, geradoEm: new Date().toISOString() };
-  try { cache.put('pendentes', JSON.stringify(out), CONFIG.CACHE_SEG); } catch (e) { /* >100KB */ }
+  var out = coletar_();
+  gravarCache_(out);
   return out;
 }
 
-function lerPeca_(pasta, cliente) {
-  var arquivos = {}, imagens = [];
-  var it = pasta.getFiles();
-  while (it.hasNext()) {
-    var f = it.next();
-    var nome = f.getName();
-    arquivos[nome] = f;
-    if (/\.(png|jpe?g|webp)$/i.test(nome)) imagens.push(f);
-  }
-  if (!arquivos['PUBLICAR.md']) return null;
-  var md = arquivos['PUBLICAR.md'].getBlob().getDataAsString('UTF-8');
-  var status = campo_(md, 'Status');
-  var m = pasta.getName().match(/^(\d{4}-\d{2}-\d{2})_([^_]+)_(.+)$/) || [];
-  imagens.sort(function (a, b) { return a.getName() < b.getName() ? -1 : 1; });
+// Leitura rápida: poucas consultas à API do Drive + download paralelo dos textos.
+function coletar_() {
+  var PASTA = "mimeType = 'application/vnd.google-apps.folder' and trashed = false";
+  var clientes = listar_("'" + pastaClientes_().getId() + "' in parents and " + PASTA, 'id,name')
+    .filter(function (c) { return CONFIG.IGNORAR.indexOf(c.name) < 0; });
+  var nomeCliente = {};
+  clientes.forEach(function (c) { nomeCliente[c.id] = c.name; });
 
-  return {
-    id: pasta.getId(),
-    pasta: pasta.getName(),
-    cliente: cliente,
-    handle: CONFIG.HANDLES[cliente] || '',
-    tipo: m[2] || '',
-    dataPasta: m[1] || '',
-    titulo: (md.match(/^#\s*PUBLICAR\s*[—-]\s*(.+)$/m) || [])[1] || pasta.getName(),
-    modelo: (campo_(md, 'Peça').match(/modelo\s+(M\d+)/i) || [])[1] || '',
-    agendado: limpar_(campo_(md, 'Data/horário')),
-    status: limpar_(status),
-    pendente: /AGUARDANDO/i.test(status),
-    legenda: arquivos['legenda.txt'] ? arquivos['legenda.txt'].getBlob().getDataAsString('UTF-8') : '',
-    altText: arquivos['alt-text.txt'] ? arquivos['alt-text.txt'].getBlob().getDataAsString('UTF-8') : '',
-    atencao: pontosDeAtencao_(md),
-    imagens: imagens.map(function (f) {
-      var n = f.getName();
-      return { id: f.getId(), nome: n, papel: /stories/i.test(n) ? 'stories' : 'feed', url: thumb_(f.getId()) };
-    }),
-    link: pasta.getUrl()
-  };
+  var meses = emLotes_(clientes.map(function (c) { return c.id; }), function (q) {
+    return listar_('(' + q + ') and ' + PASTA, 'id,name,parents');
+  }).filter(function (m) { return /^\d{4}-\d{2}$/.test(m.name); });
+  var clienteDoMes = {};
+  meses.forEach(function (m) { clienteDoMes[m.id] = nomeCliente[m.parents[0]]; });
+
+  var pastas = emLotes_(meses.map(function (m) { return m.id; }), function (q) {
+    return listar_('(' + q + ') and ' + PASTA, 'id,name,parents,webViewLink');
+  });
+  var arquivos = emLotes_(pastas.map(function (p) { return p.id; }), function (q) {
+    return listar_('(' + q + ") and trashed = false and mimeType != 'application/vnd.google-apps.folder'",
+      'id,name,parents,mimeType,thumbnailLink');
+  });
+  var porPasta = {};
+  arquivos.forEach(function (f) { (porPasta[f.parents[0]] = porPasta[f.parents[0]] || []).push(f); });
+
+  // Baixa todos os PUBLICAR.md em paralelo
+  var comPublicar = pastas.filter(function (p) { return achar_(porPasta[p.id], 'PUBLICAR.md'); });
+  var mds = baixarTextos_(comPublicar.map(function (p) { return achar_(porPasta[p.id], 'PUBLICAR.md').id; }));
+  var pendentes = [];
+  comPublicar.forEach(function (p, i) {
+    if (/AGUARDANDO/i.test(campo_(mds[i], 'Status'))) pendentes.push({ pasta: p, md: mds[i] });
+  });
+
+  // Legendas e alt-text só das pendentes
+  var ids = [];
+  pendentes.forEach(function (x) {
+    var fs = porPasta[x.pasta.id];
+    ids.push((achar_(fs, 'legenda.txt') || {}).id, (achar_(fs, 'alt-text.txt') || {}).id);
+  });
+  var textos = baixarTextos_(ids);
+
+  var pecas = pendentes.map(function (x, i) {
+    var p = x.pasta, md = x.md, cliente = clienteDoMes[p.parents[0]] || '';
+    var m = p.name.match(/^(\d{4}-\d{2}-\d{2})_([^_]+)_(.+)$/) || [];
+    var imgs = (porPasta[p.id] || []).filter(function (f) { return /^image\//.test(f.mimeType); })
+      .sort(function (a, b) { return a.name < b.name ? -1 : 1; });
+    return {
+      id: p.id, pasta: p.name, cliente: cliente, handle: CONFIG.HANDLES[cliente] || '',
+      tipo: m[2] || '', dataPasta: m[1] || '',
+      titulo: (md.match(/^#\s*PUBLICAR\s*[—-]\s*(.+)$/m) || [])[1] || p.name,
+      modelo: (campo_(md, 'Peça').match(/modelo\s+(M\d+)/i) || [])[1] || '',
+      agendado: limpar_(campo_(md, 'Data/horário')),
+      status: limpar_(campo_(md, 'Status')),
+      legenda: textos[2 * i] || '', altText: textos[2 * i + 1] || '',
+      atencao: pontosDeAtencao_(md),
+      imagens: imgs.map(function (f) {
+        return { id: f.id, nome: f.name, papel: /stories/i.test(f.name) ? 'stories' : 'feed',
+          url: f.thumbnailLink ? f.thumbnailLink.replace(/=s\d+$/, '=s1600') : '' };
+      }),
+      link: p.webViewLink
+    };
+  });
+  pecas.sort(function (a, b) { return a.pasta < b.pasta ? -1 : 1; });
+  return { count: pecas.length, pecas: pecas, geradoEm: new Date().toISOString() };
 }
+
+function listar_(q, campos) {
+  var out = [], token = null;
+  do {
+    var r = Drive.Files.list({ q: q, pageSize: 1000, pageToken: token, fields: 'nextPageToken,files(' + campos + ')',
+      supportsAllDrives: true, includeItemsFromAllDrives: true });
+    out = out.concat(r.files || []);
+    token = r.nextPageToken;
+  } while (token);
+  return out;
+}
+
+function emLotes_(ids, fn) {
+  var out = [];
+  for (var i = 0; i < ids.length; i += 40) {
+    var q = ids.slice(i, i + 40).map(function (id) { return "'" + id + "' in parents"; }).join(' or ');
+    out = out.concat(fn(q));
+  }
+  return out;
+}
+
+function achar_(lista, nome) {
+  return (lista || []).filter(function (f) { return f.name === nome; })[0];
+}
+
+function baixarTextos_(ids) {
+  return ids.map(function (id) {
+    if (!id) return '';
+    try { return DriveApp.getFileById(id).getBlob().getDataAsString('UTF-8'); } catch (e) { return ''; }
+  });
+}
+
+// Cache em pedaços (limite de 100 KB por chave)
+function gravarCache_(obj) {
+  var c = CacheService.getScriptCache(), s = JSON.stringify(obj), partes = {}, n = 0;
+  for (var i = 0; i < s.length; i += 90000) partes['pend_' + (n++)] = s.slice(i, i + 90000);
+  partes.pend_n = String(n);
+  c.putAll(partes, CONFIG.CACHE_SEG);
+}
+function lerCache_() {
+  var c = CacheService.getScriptCache(), n = Number(c.get('pend_n') || 0);
+  if (!n) return null;
+  var chaves = [];
+  for (var i = 0; i < n; i++) chaves.push('pend_' + i);
+  var v = c.getAll(chaves), s = '';
+  for (i = 0; i < n; i++) { if (!v['pend_' + i]) return null; s += v['pend_' + i]; }
+  return JSON.parse(s);
+}
+function limparCache_() { CacheService.getScriptCache().remove('pend_n'); }
+
+// Opcional: acionador de tempo para manter a lista pronta (o robô do GitHub já faz isso a cada 10 min).
+function aquecerCache() { listarPendentes_(true); }
 
 function campo_(md, nome) {
   var re = new RegExp('^\\|\\s*' + nome.replace(/[\/]/g, '\\/') + '\\s*\\|\\s*(.*?)\\s*\\|\\s*$', 'mi');
@@ -207,7 +269,7 @@ function registrarResposta_(b) {
     var cliente = pasta.getParents().next().getParents().next().getName();
     planilha_().appendRow([new Date(), cliente, pasta.getName(), (md.match(/^#\s*PUBLICAR\s*[—-]\s*(.+)$/m) || [])[1] || '',
       rotulo, consid, b.aprovador, pasta.getUrl(), '']);
-    CacheService.getScriptCache().remove('pendentes');
+    limparCache_();
     return { status: limpar_(novoStatus) };
   } finally { lock.releaseLock(); }
 }
@@ -253,9 +315,8 @@ function salvarInscricaoPush_(b) {
 // GET ?action=push-estado&token=…  (para o robô de notificação no GitHub Actions)
 // Devolve a contagem atual, a da última checagem e as inscrições; guarda a atual.
 function pushEstado_() {
-  CacheService.getScriptCache().remove('pendentes');
   var props = PropertiesService.getScriptProperties();
-  var count = listarPendentes_().count;
+  var count = listarPendentes_(true).count;
   var anterior = Number(props.getProperty('PUSH_ULTIMO') || 0);
   props.setProperty('PUSH_ULTIMO', String(count));
   return { count: count, anterior: anterior,
@@ -281,7 +342,8 @@ function configurar() {
   Logger.log('TOKEN: ' + token);
   Logger.log('URL do backend: ' + url);
   Logger.log('Planilha: https://docs.google.com/spreadsheets/d/' + props.getProperty('PLANILHA_ID'));
-  Logger.log('Teste de leitura: ' + listarPendentes_().count + ' peça(s) aguardando aprovação');
+  var t0 = Date.now();
+  Logger.log('Teste de leitura: ' + listarPendentes_(true).count + ' peça(s) aguardando aprovação (' + (Date.now() - t0) + ' ms)');
 }
 
 // Troca o token (todos precisam do link novo depois)
