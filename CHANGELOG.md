@@ -1,4 +1,8 @@
 # Changelog
+## v1.4 — Foto de perfil do cliente na prévia (15/12/2026)
+- A prévia estilo Instagram usa a foto de perfil do cliente: arquivo `perfil.png` (ou .jpg) na pasta raiz do cliente no Drive (HUB IA/CLIENTES/<cliente>/). Sem esse arquivo, aparecem as iniciais.
+- Exportador: arquivos enviados ao Drive por referência precisam estar em /home/user.
+
 ## v1.3 · 2026-12-15
 - Peça alterada volta na hora para Pendentes: o backend detecta mudanças no Drive antes de usar o cache.
 - Nova versão mostra o selo "Versão N" e o que foi pedido nas respostas anteriores.

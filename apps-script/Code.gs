@@ -81,7 +81,7 @@ function pastaClientes_() {
 }
 
 // Sobe este número quando mudar os campos das peças (invalida o cache antigo).
-var FORMATO_CACHE = 3;
+var FORMATO_CACHE = 4;
 
 function listarPendentes_(forcar) {
   if (!forcar) {
@@ -101,6 +101,17 @@ function coletar_() {
     .filter(function (c) { return CONFIG.IGNORAR.indexOf(c.name) < 0; });
   var nomeCliente = {};
   clientes.forEach(function (c) { nomeCliente[c.id] = c.name; });
+
+  // Foto de perfil de cada cliente: arquivo "perfil.png" (ou .jpg) na pasta raiz do cliente no Drive.
+  var perfis = {};
+  emLotes_(clientes.map(function (c) { return c.id; }), function (q) {
+    return listar_('(' + q + ") and name contains 'perfil' and mimeType contains 'image/' and trashed = false",
+      'id,name,parents,thumbnailLink');
+  }).forEach(function (f) {
+    if (/^perfil\.(png|jpe?g|webp)$/i.test(f.name)) {
+      perfis[nomeCliente[f.parents[0]]] = { id: f.id, url: f.thumbnailLink ? f.thumbnailLink.replace(/=s\d+$/, '=s200') : '' };
+    }
+  });
 
   var meses = emLotes_(clientes.map(function (c) { return c.id; }), function (q) {
     return listar_('(' + q + ') and ' + PASTA, 'id,name,parents');
@@ -142,7 +153,7 @@ function coletar_() {
       .sort(function (a, b) { return a.name < b.name ? -1 : 1; });
     return {
       id: p.id, pasta: p.name, cliente: cliente, handle: CONFIG.HANDLES[cliente] || '',
-      tipo: m[2] || '', dataPasta: m[1] || '',
+      tipo: m[2] || '', dataPasta: m[1] || '', perfil: perfis[cliente] || null,
       titulo: (md.match(/^#\s*PUBLICAR\s*[—-]\s*(.+)$/m) || [])[1] || p.name,
       modelo: (campo_(md, 'Peça').match(/modelo\s+(M\d+)/i) || [])[1] || '',
       agendado: limpar_(campo_(md, 'Data/horário')),

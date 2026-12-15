@@ -185,6 +185,12 @@
 
     const handle = p.handle || p.cliente.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
     $('.ig__avatar', el).innerHTML = `<span>${esc(iniciais(p.cliente))}</span>`;
+    if (p.perfil) {  // foto de perfil do cliente (perfil.png na pasta do cliente no Drive)
+      const foto = document.createElement('img');
+      foto.alt = '';
+      foto.onload = () => { $('.ig__avatar', el).replaceChildren(foto); };
+      carregarImagem(foto, p.perfil);
+    }
     $('.ig__handle', el).textContent = handle;
     $('.ig__handle2', el).textContent = handle;
 

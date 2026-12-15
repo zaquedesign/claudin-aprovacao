@@ -67,7 +67,8 @@ Para cada PNG exportado **cujo nome já existe na pasta da peça** (nunca crie n
 1. `download_file_content` do PNG atual, salve e rode `comparar.py NOVO ATUAL`.
 2. Se `trocar` for true: Google Drive `create_file` com `parentId` = pasta da peça, `title` = mesmo
    nome, `contentMimeType` `image/png`, `disableConversionToGoogleType` true e `base64Content`
-   = `sha256:<sha256 do arquivo>:<caminho absoluto>`.
+   = `sha256:<sha256 do arquivo>:<caminho absoluto>`. O arquivo precisa estar em `/home/user/`
+   (de /tmp ou /opt o envio por referência é recusado): copie antes para `/home/user/envio/`.
 
 ## 5. Avisar
 
