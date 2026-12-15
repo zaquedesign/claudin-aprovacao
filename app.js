@@ -207,6 +207,7 @@
       }
     }
     montarMidia(el, grupos[formatos[0]] || [], formatos[0]);
+    if (p.canvas) { const ed = $('.editar-design', el); ed.href = p.canvas; ed.hidden = false; }
 
     // Legenda (como no Instagram: 2 linhas + "mais")
     const btnMais = $('.ver-mais', el), alvo = $('.legenda__texto', el);
@@ -428,7 +429,7 @@
     const arte = (txt, cor1, cor2, w = 1080, h = 1440) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${cor1}"/><stop offset="1" stop-color="${cor2}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/><circle cx="${w * .72}" cy="${h * .3}" r="${w * .22}" fill="#fff" opacity=".18"/><text x="80" y="${h - 220}" font-family="Georgia,serif" font-size="92" fill="#fff">${txt}</text><text x="80" y="${h - 120}" font-family="Arial" font-size="40" fill="#fff" opacity=".8">Prévia de demonstração</text></svg>`);
     let pecas = [
-      { id: 'd1', pasta: '2026-12-16_feed_advento', cliente: 'Cliente Exemplo', tipo: 'feed', titulo: '#1 Preparar o coração no Advento', agendado: '16/12/2026 (ter), 19h',
+      { id: 'd1', pasta: '2026-12-16_feed_advento', cliente: 'Cliente Exemplo', tipo: 'feed', titulo: '#1 Preparar o coração no Advento', agendado: '16/12/2026 (ter), 19h', canvas: 'https://claude.ai/',
         legenda: 'O Advento é tempo de arrumar a casa por dentro. ✨\n\nQue tal separar 5 minutos hoje para silenciar e preparar o coração?\n\nConta pra gente nos comentários: o que você quer entregar neste Natal?\n\n#advento #natal #fé',
         atencao: ['O jovem usa o cordão com a cruz virado para as costas. Vocês aceitam ou pedem nova foto?'],
         imagens: [{ id: 'a', papel: 'feed', url: arte('Preparar o coração', '#F49234', '#7A3B12') }, { id: 'b', papel: 'stories', url: arte('Preparar o coração', '#F49234', '#7A3B12', 1080, 1920) }] },

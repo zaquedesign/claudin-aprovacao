@@ -141,6 +141,7 @@ function coletar_() {
       titulo: (md.match(/^#\s*PUBLICAR\s*[—-]\s*(.+)$/m) || [])[1] || p.name,
       modelo: (campo_(md, 'Peça').match(/modelo\s+(M\d+)/i) || [])[1] || '',
       agendado: limpar_(campo_(md, 'Data/horário')),
+      canvas: (campo_(md, 'Canvas editável').match(/https:\/\/claude\.ai\/\S+/) || [])[0] || '',
       status: limpar_(campo_(md, 'Status')),
       legenda: textos[2 * i] || '', altText: textos[2 * i + 1] || '',
       atencao: pontosDeAtencao_(md),
