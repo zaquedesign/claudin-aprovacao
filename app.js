@@ -357,9 +357,10 @@
     $('#banner-notif').hidden = true;
     if (perm !== 'granted') { toast('Notificações bloqueadas. Dá para liberar nas configurações do aparelho.'); return; }
     atualizarBadge(estado.pecas.length);
-    const chave = window.APROV_CONFIG?.vapidPublica;
-    if (!chave || demo) { toast('Notificações ativadas'); return; }
+    if (demo) { toast('Notificações ativadas'); return; }
     try {
+      const chave = (await api('ping')).vapidPublica;
+      if (!chave) { toast('Badge ativado. Os avisos automáticos entram assim que o robô for ligado.'); return; }
       const reg = await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(chave) });
       await apiPost({ action: 'inscrever', aprovador: cfg.nome, inscricao: sub.toJSON() });

@@ -32,13 +32,13 @@ Planilha "Aprovações (app)" em HUB IA/CLIENTES  ──► Claudin lê e dá se
 | --- | --- |
 | `index.html`, `app.css`, `app.js` | o app |
 | `sw.js`, `manifest.webmanifest`, `icons/` | instalação, badge, notificações, offline |
-| `config.js` | chave pública das notificações (não é segredo) |
 | `apps-script/Code.gs`, `apps-script/appsscript.json` | backend (copiar para o Google Apps Script) |
 | `robo/` + `.github/workflows/notificar.yml` | robô que manda o push quando chegam peças novas |
 | `ux.md` | decisões de UX/UI |
 
 Nada secreto fica neste repositório: o link do backend e o token ficam só no aparelho de quem usa
-e nos *Secrets* do GitHub.
+e nos *Secrets* do GitHub (`API_URL`, `API_TOKEN`). As chaves de notificação são geradas pelo robô
+na 1ª execução e guardadas nas propriedades do Apps Script.
 
 ## Demonstração
 Abra `…/?demo` (dados de exemplo, nada é enviado).

@@ -38,7 +38,8 @@ function doGet(e) {
       case 'historico': return historico_(Number(p.limite) || 30);
       case 'imagem': return imagemBase64_(p.id);
       case 'push-estado': return pushEstado_();
-      case 'ping': return { ok: true, aprovadores: CONFIG.APROVADORES };
+      case 'ping': return { ok: true, aprovadores: CONFIG.APROVADORES,
+        vapidPublica: PropertiesService.getScriptProperties().getProperty('VAPID_PUB') || '' };
       default: throw new Error('Ação desconhecida');
     }
   });
@@ -52,6 +53,7 @@ function doPost(e) {
       case 'responder': return registrarResposta_(body);
       case 'inscrever': return salvarInscricaoPush_(body);
       case 'desinscrever': return removerInscricoes_(body);
+      case 'vapid-salvar': return salvarVapid_(body);
       default: throw new Error('Ação desconhecida');
     }
   });
@@ -338,7 +340,17 @@ function pushEstado_() {
   var anterior = Number(props.getProperty('PUSH_ULTIMO') || 0);
   props.setProperty('PUSH_ULTIMO', String(count));
   return { count: count, anterior: anterior,
-    inscricoes: JSON.parse(props.getProperty('PUSH') || '[]') };
+    inscricoes: JSON.parse(props.getProperty('PUSH') || '[]'),
+    vapid: props.getProperty('VAPID_PUB') ? { pub: props.getProperty('VAPID_PUB'), priv: props.getProperty('VAPID_PRIV') } : null };
+}
+
+// O robô gera as chaves de notificação na 1ª execução e guarda aqui (só se ainda não existirem).
+function salvarVapid_(b) {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('VAPID_PUB')) return { jaExistia: true };
+  if (!b.pub || !b.priv) throw new Error('Chaves inválidas');
+  props.setProperties({ VAPID_PUB: b.pub, VAPID_PRIV: b.priv });
+  return { salvo: true };
 }
 
 function removerInscricoes_(b) {

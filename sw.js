@@ -1,6 +1,6 @@
 /* Service worker: cache do app, badge e notificações */
-const VERSAO = 'aprov-v1';
-const APP = ['./', 'index.html', 'app.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icons/icon-192.png'];
+const VERSAO = 'aprov-v2';
+const APP = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSAO).then(c => c.addAll(APP)).then(() => self.skipWaiting()));
