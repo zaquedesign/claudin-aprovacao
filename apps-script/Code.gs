@@ -81,7 +81,7 @@ function pastaClientes_() {
 }
 
 // Sobe este número quando mudar os campos das peças (invalida o cache antigo).
-var FORMATO_CACHE = 2;
+var FORMATO_CACHE = 3;
 
 function listarPendentes_(forcar) {
   if (!forcar) {
@@ -105,15 +105,15 @@ function coletar_() {
   var meses = emLotes_(clientes.map(function (c) { return c.id; }), function (q) {
     return listar_('(' + q + ') and ' + PASTA, 'id,name,parents');
   }).filter(function (m) { return /^\d{4}-\d{2}$/.test(m.name); });
-  var clienteDoMes = {};
-  meses.forEach(function (m) { clienteDoMes[m.id] = nomeCliente[m.parents[0]]; });
+  var clienteDoMes = {}, raizDoMes = {};
+  meses.forEach(function (m) { clienteDoMes[m.id] = nomeCliente[m.parents[0]]; raizDoMes[m.id] = m.parents[0]; });
 
   var pastas = emLotes_(meses.map(function (m) { return m.id; }), function (q) {
     return listar_('(' + q + ') and ' + PASTA, 'id,name,parents,webViewLink');
   });
   var arquivos = emLotes_(pastas.map(function (p) { return p.id; }), function (q) {
     return listar_('(' + q + ") and trashed = false and mimeType != 'application/vnd.google-apps.folder'",
-      'id,name,parents,mimeType,thumbnailLink');
+      'id,name,parents,mimeType,thumbnailLink,createdTime');
   });
   var porPasta = {};
   arquivos.forEach(function (f) { (porPasta[f.parents[0]] = porPasta[f.parents[0]] || []).push(f); });
@@ -137,7 +137,8 @@ function coletar_() {
   var pecas = pendentes.map(function (x, i) {
     var p = x.pasta, md = x.md, cliente = clienteDoMes[p.parents[0]] || '';
     var m = p.name.match(/^(\d{4}-\d{2}-\d{2})_([^_]+)_(.+)$/) || [];
-    var imgs = (porPasta[p.id] || []).filter(function (f) { return /^image\//.test(f.mimeType); })
+    var imgs = semDuplicatas_((porPasta[p.id] || []).filter(function (f) { return /^image\//.test(f.mimeType); }),
+      p, raizDoMes[p.parents[0]])
       .sort(function (a, b) { return a.name < b.name ? -1 : 1; });
     return {
       id: p.id, pasta: p.name, cliente: cliente, handle: CONFIG.HANDLES[cliente] || '',
@@ -159,6 +160,37 @@ function coletar_() {
   });
   pecas.sort(function (a, b) { return a.pasta < b.pasta ? -1 : 1; });
   return { count: pecas.length, pecas: pecas, geradoEm: new Date().toISOString() };
+}
+
+// Arte reexportada do Claude Design chega como um arquivo NOVO com o mesmo nome (ex.: 01.png).
+// Fica a mais nova; as antigas vão para <cliente>/REMAKE/<pasta>_vNN (regra REMAKE).
+function semDuplicatas_(imgs, pasta, raizCliente) {
+  var porNome = {};
+  imgs.forEach(function (f) { (porNome[f.name] = porNome[f.name] || []).push(f); });
+  var ficam = [], antigas = [];
+  Object.keys(porNome).forEach(function (n) {
+    var g = porNome[n].sort(function (a, b) { return a.createdTime < b.createdTime ? 1 : -1; });
+    ficam.push(g[0]);
+    antigas = antigas.concat(g.slice(1));
+  });
+  if (antigas.length && raizCliente) {
+    try { arquivarNoRemake_(antigas, pasta, raizCliente); } catch (e) { Logger.log('REMAKE: ' + e); }
+  }
+  return ficam;
+}
+
+function arquivarNoRemake_(arquivos, pasta, raizCliente) {
+  var PASTA = "mimeType = 'application/vnd.google-apps.folder' and trashed = false";
+  var remake = listar_("'" + raizCliente + "' in parents and name = 'REMAKE' and " + PASTA, 'id')[0] ||
+    Drive.Files.create({ name: 'REMAKE', mimeType: 'application/vnd.google-apps.folder', parents: [raizCliente] });
+  var existentes = listar_("'" + remake.id + "' in parents and " + PASTA, 'name').map(function (f) { return f.name; });
+  var n = 1, nome;
+  do { nome = pasta.name + '_v' + ('0' + n).slice(-2); n++; } while (existentes.indexOf(nome) >= 0);
+  var destino = Drive.Files.create({ name: nome, mimeType: 'application/vnd.google-apps.folder', parents: [remake.id],
+    description: 'Arte anterior, substituída pela reexportação do Claude Design em ' + new Date().toISOString() });
+  arquivos.forEach(function (f) {
+    Drive.Files.update({}, f.id, null, { addParents: destino.id, removeParents: pasta.id });
+  });
 }
 
 function listar_(q, campos) {
