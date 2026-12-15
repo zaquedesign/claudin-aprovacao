@@ -22,11 +22,23 @@ Regras:
    pegue o link `https://claude.ai/artifact/...` da linha `| Canvas editável |`. Sem link: pule.
 4. Liste a pasta da peça (`parentId = '<pasta>'`): guarde id, título e `createdTime` dos PNGs.
 
-## 2. O canvas mudou depois dos PNGs?
+## 2. O canvas foi editado desde a última checagem?
 
-Para cada peça: `mcp__claude-artifacts__get_artifact` com o link. O `version` começa com a hora da
-última gravação em segundos Unix (ex.: `1797350013-6e26` = 15/12/2026 15:53 UTC).
-Candidata = essa hora é **mais de 5 minutos depois** do `createdTime` do PNG mais novo da pasta.
+O estado fica no arquivo `_claudin-canvas-estado.json` na pasta HUB IA
+(`1ZfTSQm0NBnzvz7Uut4eVmOH74xVEFYvh`), criado por esta tarefa:
+`{"<slug>": {"versao": "...", "impressao": "<sha256s dos arquivos project/ + ids dos assets>", "pasta": "<id>"}}`.
+Se não existir, crie com `create_file` (texto, `disableConversionToGoogleType` true). Atualize com `update_file`.
+
+Para cada peça:
+1. `mcp__claude-artifacts__get_artifact` com o link → `slug` e `version`.
+2. `version` igual à do estado: nada mudou, pule.
+3. Diferente (ou peça nova): `list_files` → impressão = os `sha256` dos arquivos cujo path começa com
+   `project/` (em ordem de path) + `list_assets` → ids. Atenção: a versão também muda quando o
+   Claude Design se atualiza; por isso compare a impressão, não só a versão.
+   - Peça nova no estado: só grave versão e impressão (linha de base). **Não exporte.**
+   - Impressão igual: só atualize a versão.
+   - Impressão diferente: é edição de verdade → candidata.
+Grave o estado no fim (também quando nada mudou de verdade).
 Nenhuma candidata: encerre aqui, em silêncio.
 
 ## 3. Exportar as pranchas (só candidatas)
