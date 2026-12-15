@@ -1,5 +1,5 @@
 /* Service worker: cache do app, badge e notificações */
-const VERSAO = 'aprov-v4';
+const VERSAO = 'aprov-v5';
 const APP = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -13,7 +13,8 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
-  e.respondWith(fetch(e.request).then(r => {
+  // no-cache: sempre confere no servidor se há versão nova do app (cai no cache só offline)
+  e.respondWith(fetch(e.request.url, { cache: 'no-cache' }).then(r => {
     const copia = r.clone();
     caches.open(VERSAO).then(c => c.put(e.request, copia));
     return r;
