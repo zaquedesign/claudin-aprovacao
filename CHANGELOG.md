@@ -1,4 +1,8 @@
 # Changelog
+## v1.3 · 2026-12-15
+- Peça alterada volta na hora para Pendentes: o backend detecta mudanças no Drive antes de usar o cache.
+- Nova versão mostra o selo "Versão N" e o que foi pedido nas respostas anteriores.
+
 ## v1.2 · 2026-12-15
 - No PC, o lápis abre o arquivo editável direto no app Claude desktop (Claude Design); no celular, o canvas no navegador.
 

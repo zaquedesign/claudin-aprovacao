@@ -222,6 +222,15 @@
       btnMais.onclick = () => { alvo.textContent = completa; btnMais.remove(); };
     } else alvo.textContent = completa;
 
+    // Nova versão: mostra o que foi pedido nas respostas anteriores
+    if (p.anteriores?.length) {
+      $('.revisao', el).hidden = false;
+      $('.revisao ul', el).innerHTML = p.anteriores.map(r =>
+        `<li>${esc(r.aprovador)} pediu em ${esc(r.quando)} (${esc(r.decisao.toLowerCase())})${r.consideracoes ? ': “' + esc(r.consideracoes) + '”' : ''}</li>`).join('');
+      const t = document.createElement('span'); t.className = 'tag tag--nova'; t.textContent = `Versão ${p.anteriores.length + 1}`;
+      $('.tag', el).after(t);
+    }
+
     // Pontos de atenção
     if (p.atencao?.length) {
       $('.atencao', el).hidden = false;
@@ -449,7 +458,7 @@
       { id: 'd2', pasta: '2026-12-19_carrossel_momentos', cliente: 'Cliente Exemplo', tipo: 'carrossel', titulo: '#6 2026 em momentos', agendado: '19/12/2026 (sáb), 11h',
         legenda: 'Cada encontro deste ano teve um nome, um rosto e uma história. Arrasta para o lado e relembra com a gente. 🙌', atencao: [],
         imagens: [1, 2, 3, 4, 5].map(i => ({ id: 'c' + i, papel: 'feed', url: arte(`Card ${i}`, ['#2F5D50', '#3B4C7A', '#7A3B5E', '#8C6B1F', '#1F5E7A'][i - 1], '#111') })) },
-      { id: 'd3', pasta: '2026-12-21_feed_natal', cliente: 'Outro Cliente', tipo: 'feed', titulo: '#3 O Natal começa quando a gente serve', agendado: '21/12/2026 (seg), 19h',
+      { id: 'd3', pasta: '2026-12-21_feed_natal', cliente: 'Outro Cliente', tipo: 'feed', titulo: '#3 O Natal começa quando a gente serve', agendado: '21/12/2026 (seg), 19h', anteriores: [{ quando: '15/12/2026 12:29', aprovador: 'Isaac', decisao: 'ALTERAÇÕES SOLICITADAS', consideracoes: 'Deixar a frase maior e trocar a foto.' }],
         legenda: 'Servir é o jeito mais bonito de esperar. Feliz Natal! 🎄', atencao: [],
         imagens: [{ id: 'e', papel: 'feed', url: arte('Servir', '#B23A3A', '#3A1010') }, { id: 'f', papel: 'stories', url: arte('Servir', '#B23A3A', '#3A1010', 1080, 1920) }] }
     ];

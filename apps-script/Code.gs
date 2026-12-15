@@ -83,7 +83,7 @@ function pastaClientes_() {
 function listarPendentes_(forcar) {
   if (!forcar) {
     var hit = lerCache_();
-    if (hit) return hit;
+    if (hit && !mudouDesde_(hit.geradoEm)) return hit;
   }
   var out = coletar_();
   gravarCache_(out);
@@ -145,6 +145,7 @@ function coletar_() {
       status: limpar_(campo_(md, 'Status')),
       legenda: textos[2 * i] || '', altText: textos[2 * i + 1] || '',
       atencao: pontosDeAtencao_(md),
+      anteriores: respostasAnteriores_(md),
       imagens: imgs.map(function (f) {
         return { id: f.id, nome: f.name, papel: /stories/i.test(f.name) ? 'stories' : 'feed',
           url: f.thumbnailLink ? f.thumbnailLink.replace(/=s\d+$/, '=s1600') : '' };
@@ -226,6 +227,27 @@ function campo_(md, nome) {
   return m ? m[1] : '';
 }
 function limpar_(s) { return String(s || '').replace(/\*\*/g, '').trim(); }
+
+// Houve mudança nas peças desde a última leitura? (o Claudin altera o Drive por fora do app)
+// Uma consulta rápida: PUBLICAR.md, legendas ou artes modificados depois do cache.
+function mudouDesde_(iso) {
+  if (!iso) return true;
+  try {
+    var t = new Date(new Date(iso).getTime() - 60000).toISOString();
+    var r = Drive.Files.list({ q: "modifiedTime > '" + t + "' and trashed = false and (name = 'PUBLICAR.md' or name = 'legenda.txt' or mimeType contains 'image/')",
+      pageSize: 1, fields: 'files(id)', supportsAllDrives: true, includeItemsFromAllDrives: true });
+    return (r.files || []).length > 0;
+  } catch (e) { return false; }
+}
+
+// Respostas anteriores registradas pelo app (para mostrar na nova versão o que foi pedido)
+function respostasAnteriores_(md) {
+  md = String(md || '').replace(/\r/g, '');
+  var bloco = (md.split(/^##\s*Respostas de aprovação.*$/mi)[1] || '').split(/^##\s/m)[0];
+  return bloco.split('\n').map(function (l) { return l.match(/^-\s*(.+?)\s·\s(.+?)\s·\s([^·"]+?)(?:\s·\s"(.*)")?\s*$/); })
+    .filter(Boolean)
+    .map(function (m) { return { quando: m[1], aprovador: m[2], decisao: m[3].trim(), consideracoes: m[4] || '' }; });
+}
 
 function pontosDeAtencao_(md) {
   md = String(md || '').replace(/\r/g, '');
