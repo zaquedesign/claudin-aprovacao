@@ -1,0 +1,23 @@
+name: Avisar pendências
+# A cada 10 minutos pergunta ao backend quantas peças aguardam aprovação.
+# Se o número aumentou, envia notificação push (atualiza o badge vermelho no ícone).
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+jobs:
+  avisar:
+    runs-on: ubuntu-latest
+    if: ${{ vars.PUSH_ATIVO == 'sim' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm install --no-save web-push@3
+        working-directory: robo
+      - run: node robo/notificar.mjs
+        env:
+          API_URL: ${{ secrets.API_URL }}
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+          VAPID_PUBLICA: ${{ secrets.VAPID_PUBLICA }}
+          VAPID_PRIVADA: ${{ secrets.VAPID_PRIVADA }}

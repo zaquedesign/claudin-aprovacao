@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Aprovações · Claudin</title>
+<meta name="theme-color" content="#F6F3EE" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151413" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Aprovações">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#lista">Pular para as publicações</a>
+
+<!-- Configuração inicial -->
+<section id="tela-setup" class="setup" hidden>
+  <div class="setup__box">
+    <img src="icons/icon-192.png" alt="" class="setup__logo" width="72" height="72">
+    <h1>Aprovações</h1>
+    <p class="muted">Aqui você aprova as publicações dos clientes antes de irem para as redes.</p>
+    <div id="setup-link" class="setup__step">
+      <label for="campo-link">Cole o link de acesso que o Zaquê enviou</label>
+      <input id="campo-link" type="url" inputmode="url" placeholder="https://…#api=…" autocomplete="off">
+    </div>
+    <fieldset class="setup__step">
+      <legend>Quem é você?</legend>
+      <div class="escolha-nome" id="escolha-nome"></div>
+    </fieldset>
+    <button class="btn btn--primary btn--block" id="btn-entrar" disabled>Entrar</button>
+    <button class="btn btn--ghost btn--block" id="btn-demo">Ver demonstração</button>
+    <p id="setup-erro" class="erro" role="alert"></p>
+  </div>
+</section>
+
+<!-- App -->
+<div id="tela-app" hidden>
+  <header class="topo">
+    <div class="topo__linha">
+      <div>
+        <h1 class="topo__titulo">Aprovações</h1>
+        <p class="topo__sub" id="resumo" aria-live="polite">Carregando…</p>
+      </div>
+      <div class="topo__acoes">
+        <button class="icon-btn" id="btn-atualizar" aria-label="Atualizar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button class="avatar" id="btn-menu" aria-haspopup="true" aria-expanded="false" aria-label="Menu"></button>
+      </div>
+    </div>
+    <nav class="abas" role="tablist">
+      <button role="tab" class="aba" aria-selected="true" data-aba="pendentes">Pendentes <span class="contador" id="contador-aba">0</span></button>
+      <button role="tab" class="aba" aria-selected="false" data-aba="respondidas">Respondidas</button>
+    </nav>
+    <div class="filtros" id="filtros" hidden></div>
+  </header>
+
+  <div class="banner" id="banner-notif" hidden>
+    <span>Ative as notificações para ver o número de pendências no ícone do app.</span>
+    <button class="btn btn--small btn--primary" id="btn-notif">Ativar</button>
+    <button class="icon-btn icon-btn--small" id="btn-fechar-banner" aria-label="Agora não">✕</button>
+  </div>
+  <div class="banner banner--demo" id="banner-demo" hidden>Modo demonstração: nada é enviado. <button class="link" id="btn-sair-demo">Sair</button></div>
+
+  <main id="lista" class="lista" tabindex="-1"></main>
+
+  <div class="menu" id="menu" hidden role="menu">
+    <p class="menu__quem" id="menu-quem"></p>
+    <button role="menuitem" id="menu-notif">Ativar notificações</button>
+    <button role="menuitem" id="menu-trocar">Trocar de pessoa</button>
+    <button role="menuitem" id="menu-sair" class="perigo">Sair deste aparelho</button>
+  </div>
+</div>
+
+<!-- Visualizador em tela cheia -->
+<div class="viewer" id="viewer" hidden role="dialog" aria-modal="true" aria-label="Arte em tela cheia">
+  <button class="viewer__fechar icon-btn" id="viewer-fechar" aria-label="Fechar">✕</button>
+  <img id="viewer-img" alt="">
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<template id="tpl-card">
+  <article class="card">
+    <div class="card__meta">
+      <span class="tag"></span>
+      <span class="card__cliente"></span>
+      <span class="card__data"></span>
+    </div>
+    <h2 class="card__titulo"></h2>
+
+    <div class="formatos" role="tablist" hidden></div>
+
+    <div class="ig">
+      <div class="ig__topo"><span class="ig__avatar"></span><span class="ig__handle"></span></div>
+      <div class="ig__midia">
+        <div class="trilho"></div>
+        <span class="ig__contador" hidden></span>
+        <button class="seta seta--esq" aria-label="Anterior" hidden>‹</button>
+        <button class="seta seta--dir" aria-label="Próxima" hidden>›</button>
+      </div>
+      <div class="pontos" hidden></div>
+      <div class="ig__legenda">
+        <p class="legenda"><b class="ig__handle2"></b> <span class="legenda__texto"></span></p>
+        <button class="link ver-mais" hidden>mais</button>
+      </div>
+    </div>
+
+    <div class="atencao" hidden>
+      <strong>Pontos de atenção</strong>
+      <ul></ul>
+    </div>
+
+    <form class="decisao" novalidate>
+      <fieldset>
+        <legend>Sua decisão</legend>
+        <div class="opcoes">
+          <label class="opcao opcao--ok"><input type="radio" name="d" value="APROVADO"><span><i aria-hidden="true">✓</i>Aprovado</span></label>
+          <label class="opcao opcao--alt"><input type="radio" name="d" value="ALTERACOES"><span><i aria-hidden="true">✎</i>Alterações</span></label>
+          <label class="opcao opcao--nao"><input type="radio" name="d" value="NAO_APROVADO"><span><i aria-hidden="true">✕</i>Não aprovado</span></label>
+        </div>
+      </fieldset>
+      <label class="consid">
+        <span class="consid__rotulo">Considerações <em>(opcional)</em></span>
+        <textarea rows="3" placeholder="Escreva aqui o que achou, o que mudar ou um recado para o time."></textarea>
+      </label>
+      <button type="submit" class="btn btn--primary btn--block enviar" disabled>Escolha uma opção</button>
+      <p class="erro" role="alert"></p>
+    </form>
+  </article>
+</template>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
