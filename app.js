@@ -9,7 +9,7 @@
 
   let cfg = carregarCfg();
   let demo = new URLSearchParams(location.search).has('demo');
-  let estado = { aba: 'pendentes', filtro: '', pecas: [], historico: null, agendamentos: null, carregando: false };
+  let estado = { aba: 'pendentes', filtro: '', pecas: [], historico: null, agendamentos: null, carregando: false, mes: null };
 
   // ---------- Config ----------
   function carregarCfg() {
@@ -124,7 +124,7 @@
       const d = await api('pendentes');
       estado.pecas = d.pecas || [];
       atualizarBadge(d.count);
-      if (estado.aba === 'respondidas') { estado.historico = null; estado.agendamentos = null; }
+      if (estado.aba !== 'pendentes') { estado.historico = null; estado.agendamentos = null; }
       render();
     } catch (e) {
       if (!silencioso) {
@@ -145,6 +145,7 @@
     $('#resumo').textContent = n === 0 ? 'Tudo em dia' : n === 1 ? '1 publicação aguardando você' : `${n} publicações aguardando você`;
     renderFiltros();
     if (estado.aba === 'respondidas') return renderHistorico();
+    if (estado.aba === 'programacao') return renderProgramacao();
 
     const lista = $('#lista');
     lista.innerHTML = '';
@@ -159,7 +160,7 @@
   function renderFiltros() {
     const clientes = [...new Set(estado.pecas.map(p => p.cliente))];
     const box = $('#filtros');
-    box.hidden = clientes.length < 2 || estado.aba !== 'pendentes';
+    box.hidden = clientes.length < 2 || estado.aba === 'respondidas';
     if (box.hidden) { estado.filtro = ''; return; }
     box.innerHTML = '';
     for (const c of ['', ...clientes]) {
@@ -312,6 +313,7 @@
     const trilho = $('.trilho', card), pontos = $('.pontos', card), cont = $('.ig__contador', card);
     const esq = $('.seta--esq', card), dir = $('.seta--dir', card);
     trilho.innerHTML = ''; pontos.innerHTML = '';
+    trilho.style.removeProperty('--ar');
     imgs.forEach((im, i) => {
       const s = document.createElement('div');
       s.className = 'slide' + (formato === 'stories' ? ' slide--stories' : '');
@@ -320,7 +322,11 @@
       img.decoding = 'async';
       img.alt = `${formato === 'stories' ? 'Stories' : 'Arte'} ${imgs.length > 1 ? i + 1 + ' de ' + imgs.length : ''}`.trim();
       carregarImagem(img, im);
-      img.addEventListener('load', () => s.classList.toggle('slide--alto', formato !== 'stories' && img.naturalHeight / img.naturalWidth > 1.26));
+      img.addEventListener('load', () => {
+        s.classList.toggle('slide--alto', formato !== 'stories' && img.naturalHeight / img.naturalWidth > 1.26);
+        // O quadro acompanha a proporção real da arte (1080×1350, 1080×1440…), sem faixa preta.
+        if (i === 0 && formato !== 'stories' && img.naturalWidth) trilho.style.setProperty('--ar', `${img.naturalWidth} / ${img.naturalHeight}`);
+      });
       img.onclick = () => abrirViewer(img.src, img.alt);
       s.append(img);
       trilho.append(s);
@@ -351,6 +357,98 @@
     };
     img.onerror = fallback;
     if (im.url) img.src = im.url; else fallback();
+  }
+
+
+  // ---------- Programação (calendário do mês) ----------
+  const ROT_ST = { AGENDADO: 'Agendado', PUBLICANDO: 'Publicando', PUBLICADO: 'Publicado', PARCIAL: 'Publicado em parte', ERRO: 'Erro', PENDENTE: 'Aguardando aprovação' };
+  function chaveDia(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+
+  function itensProgramacao() {
+    const ags = (estado.agendamentos?.itens || []).filter(a => a.status !== 'CANCELADO').map(a => ({
+      quando: a.publicarEm, titulo: a.titulo, cliente: a.cliente, status: a.status, capa: a.capa, link: a.link, pecaId: a.pecaId
+    }));
+    const comAg = new Set(ags.map(a => String(a.pecaId)));
+    const pend = estado.pecas.filter(p => !comAg.has(String(p.id))).map(p => {
+      const dia = (p.pasta.match(/^(\d{4}-\d{2}-\d{2})/) || [])[1];
+      const quando = p.sugestao || (dia ? dia + 'T12:00:00' : null);
+      const capa = p.imagens.find(i => i.papel !== 'stories') || p.imagens[0];
+      return quando && { quando, titulo: p.titulo, cliente: p.cliente, status: 'PENDENTE', capa, pecaId: p.id };
+    }).filter(Boolean);
+    return ags.concat(pend).filter(x => !estado.filtro || x.cliente === estado.filtro)
+      .sort((a, b) => new Date(a.quando) - new Date(b.quando));
+  }
+
+  async function renderProgramacao() {
+    const lista = $('#lista');
+    if (!estado.agendamentos) {
+      lista.innerHTML = '<div class="esqueleto"></div>';
+      try { estado.agendamentos = await api('agendamentos', { limite: 200 }); }
+      catch (e) { lista.innerHTML = `<div class="vazio"><h2>Não consegui carregar</h2><p>${esc(e.message)}</p></div>`; return; }
+    }
+    if (estado.aba !== 'programacao') return;
+    if (!estado.mes) { const h = new Date(); estado.mes = new Date(h.getFullYear(), h.getMonth(), 1); }
+    const mes = estado.mes, itens = itensProgramacao();
+    const porDia = {};
+    itens.forEach(x => { const k = chaveDia(new Date(x.quando)); (porDia[k] = porDia[k] || []).push(x); });
+    const noMes = itens.filter(x => { const d = new Date(x.quando); return d.getMonth() === mes.getMonth() && d.getFullYear() === mes.getFullYear(); });
+    const inicio = new Date(mes); inicio.setDate(1 - mes.getDay());
+    const hoje = chaveDia(new Date());
+    let cels = '';
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(inicio); d.setDate(inicio.getDate() + i);
+      if (i >= 35 && d.getMonth() !== mes.getMonth()) break;
+      const k = chaveDia(d), doDia = porDia[k] || [], fora = d.getMonth() !== mes.getMonth();
+      const x = doDia[0];
+      cels += `<button class="cal__dia${fora ? ' cal__dia--fora' : ''}${k === hoje ? ' cal__dia--hoje' : ''}${x ? ' cal__dia--tem' : ''}" data-dia="${k}" ${x ? '' : 'tabindex="-1"'} aria-label="${d.getDate()}${doDia.length ? ', ' + doDia.length + ' publicação(ões)' : ''}">
+        ${x && x.capa ? `<img class="cal__thumb" data-capa="${i}" alt="">` : ''}
+        <span class="cal__num">${d.getDate()}</span>
+        ${x ? `<span class="cal__ponto cal__ponto--${x.status.toLowerCase()}"></span>` : ''}
+        ${doDia.length > 1 ? `<span class="cal__mais">+${doDia.length - 1}</span>` : ''}
+      </button>`;
+    }
+    const nomeMes = mes.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }).replace(/^./, c => c.toUpperCase());
+    lista.innerHTML = `<section class="cal">
+      <div class="cal__topo">
+        <button class="icon-btn" id="cal-ant" aria-label="Mês anterior">‹</button>
+        <h3 class="cal__mes">${esc(nomeMes)}</h3>
+        <button class="icon-btn" id="cal-prox" aria-label="Próximo mês">›</button>
+      </div>
+      <p class="cal__resumo">${noMes.length ? `${noMes.length} publicaç${noMes.length > 1 ? 'ões' : 'ão'} no mês` : 'Nenhuma publicação neste mês'}</p>
+      <div class="cal__semana">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map(l => `<span>${l}</span>`).join('')}</div>
+      <div class="cal__grade">${cels}</div>
+      <div class="cal__legenda"><span><i class="cal__ponto cal__ponto--pendente"></i>Aguardando aprovação</span><span><i class="cal__ponto cal__ponto--agendado"></i>Agendado</span><span><i class="cal__ponto cal__ponto--publicado"></i>Publicado</span><span><i class="cal__ponto cal__ponto--erro"></i>Erro</span></div>
+      <div class="cal__lista" id="cal-lista"></div>
+    </section>`;
+    // miniaturas
+    lista.querySelectorAll('.cal__dia--tem').forEach(b => {
+      const x = porDia[b.dataset.dia][0], img = b.querySelector('.cal__thumb');
+      if (img && x.capa) carregarImagem(img, x.capa);
+    });
+    const mostrarDia = (k) => {
+      lista.querySelectorAll('.cal__dia').forEach(b => b.classList.toggle('cal__dia--sel', b.dataset.dia === k));
+      const doDia = porDia[k] || [], box = $('#cal-lista');
+      const titulo = new Date(k + 'T12:00:00').toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' });
+      box.innerHTML = `<h3 class="secao">${esc(titulo)}</h3>` + (doDia.length ? doDia.map((x, n) => `
+        <div class="cal__item">
+          ${x.capa ? `<img class="cal__item-img" data-n="${n}" alt="">` : '<div class="cal__item-img"></div>'}
+          <div class="cal__item-txt">
+            <strong>${esc(x.titulo)}</strong>
+            <span>${esc(new Date(x.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))} · ${esc(x.cliente)}</span>
+            <span class="estado estado--${x.status === 'PENDENTE' ? 'pendente' : x.status === 'AGENDADO' ? 'agendado' : /PUBLIC|PARCIAL/.test(x.status) ? 'publicado' : 'erro'}">${esc(ROT_ST[x.status] || x.status)}</span>
+            ${x.link ? `<a href="${esc(x.link)}" target="_blank" rel="noopener">Ver no Instagram</a>` : ''}
+          </div>
+        </div>`).join('') : '<p class="cal__vazio">Nada programado neste dia.</p>');
+      box.querySelectorAll('img.cal__item-img').forEach(img => {
+        const x = doDia[+img.dataset.n]; carregarImagem(img, x.capa);
+        img.onclick = () => abrirViewer(img.src, x.titulo);
+      });
+    };
+    lista.querySelectorAll('.cal__dia--tem').forEach(b => b.onclick = () => mostrarDia(b.dataset.dia));
+    $('#cal-ant').onclick = () => { estado.mes = new Date(mes.getFullYear(), mes.getMonth() - 1, 1); renderProgramacao(); };
+    $('#cal-prox').onclick = () => { estado.mes = new Date(mes.getFullYear(), mes.getMonth() + 1, 1); renderProgramacao(); };
+    const primeiro = noMes.find(x => new Date(x.quando) >= new Date(new Date().toDateString())) || noMes[0];
+    if (primeiro) mostrarDia(chaveDia(new Date(primeiro.quando)));
   }
 
   // ---------- Respondidas ----------
@@ -494,6 +592,7 @@
     estado.aba = a.dataset.aba;
     document.querySelectorAll('.aba').forEach(x => x.setAttribute('aria-selected', String(x === a)));
     if (estado.aba === 'respondidas') estado.historico = null;
+    if (estado.aba === 'programacao') estado.agendamentos = null;
     render();
   });
   const menu = $('#menu');
@@ -563,7 +662,7 @@
         const p = pecas.find(x => x.id === b.pecaId);
         pecas = pecas.filter(x => x.id !== b.pecaId);
         hist.unshift({ quando: new Date().toISOString(), cliente: p.cliente, titulo: p.titulo, decisao: ROTULO[b.decisao].toUpperCase(), consideracoes: b.consideracoes, aprovador: 'Isaac', processado: '', link: 'https://drive.google.com/drive/folders/' + p.id + '0000000000' });
-        if (b.publicarEm) ags.unshift({ id: 'g' + Date.now(), pecaId: p.id + '0000000000', cliente: p.cliente, titulo: p.titulo, publicarEm: b.publicarEm, status: 'AGENDADO', por: 'Isaac' });
+        if (b.publicarEm) ags.unshift({ id: 'g' + Date.now(), pecaId: p.id + '0000000000', cliente: p.cliente, titulo: p.titulo, publicarEm: b.publicarEm, status: 'AGENDADO', por: 'Isaac', capa: p.imagens[0] });
         return { ok: true };
       }
     };

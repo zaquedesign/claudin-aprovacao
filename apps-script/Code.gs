@@ -566,8 +566,30 @@ function cancelarAgendamento_(b) {
 function listarAgendamentos_(limite) {
   var props = PropertiesService.getScriptProperties();
   var lista = linhasAg_().reverse().slice(0, limite).map(function (a) { delete a.linha; return a; });
+  var capas = capasDasPecas_(lista.map(function (a) { return a.pecaId; }));
+  lista.forEach(function (a) { a.capa = capas[a.pecaId] || null; });
   return { itens: lista, instagramConectado: !!props.getProperty('IG_TOKEN'),
     feedModo: props.getProperty('FEED_MODO') || 'recortar' };
+}
+
+// Miniatura (1ª arte do feed, ou do stories) de cada peça, para o calendário da Programação.
+function capasDasPecas_(ids) {
+  var unicos = ids.filter(function (id, i) { return id && ids.indexOf(id) === i; }), out = {}, porPeca = {};
+  for (var i = 0; i < unicos.length; i += 30) {
+    var q = '(' + unicos.slice(i, i + 30).map(function (id) { return "'" + id + "' in parents"; }).join(' or ') + ') and trashed = false';
+    listar_(q, 'id,name,parents,thumbnailLink,createdTime').forEach(function (f) {
+      if (!/^\d{2}(-stories)?\.(png|jpe?g)$/i.test(f.name)) return;
+      var k = f.parents[0], atual = porPeca[k];
+      var peso = function (x) { return (/-stories/i.test(x.name) ? '1' : '0') + x.name; };
+      if (!atual || peso(f) < peso(atual) || (peso(f) === peso(atual) && f.createdTime > atual.createdTime)) porPeca[k] = f;
+    });
+  }
+  Object.keys(porPeca).forEach(function (k) {
+    var f = porPeca[k];
+    out[k] = { id: f.id, papel: /-stories/i.test(f.name) ? 'stories' : 'feed',
+      url: f.thumbnailLink ? f.thumbnailLink.replace(/=s\d+$/, '=s400') : '' };
+  });
+  return out;
 }
 
 // Artes da peça para publicar: 01.png, 02.png… (feed/carrossel) e 01-stories.png… (stories)

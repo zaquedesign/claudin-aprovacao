@@ -1,4 +1,9 @@
 # Changelog
+## v1.6 — Programação e preview na proporção da arte (16/12/2026)
+- O quadro do preview acompanha a proporção real da arte (1080×1350 ou 1080×1440), sem faixa preta.
+- Nova aba Programação: calendário do mês com miniatura de cada publicação (agendadas, publicadas, com erro e as que aguardam aprovação na data sugerida). Toque no dia para ver os detalhes.
+- Backend: agendamentos trazem a miniatura (capa) da peça.
+
 ## v1.5 — Agendamento e publicação no Instagram (15/12/2026)
 - Ao aprovar, quem aprova escolhe data e hora (padrão: "Data/horário" do PUBLICAR.md). Aba Respondidas mostra as publicações agendadas, com "Mudar horário" e "Cancelar".
 - Backend: aba "Agendamentos" na planilha de aprovações; ações agendamentos, devidos, agendar, cancelar-agendamento, publicar, falhou.
