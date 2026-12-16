@@ -468,7 +468,7 @@ function trocarToken() {
 // pergunta o que venceu (devidos), converte as artes em JPG, hospeda por alguns minutos e chama
 // "publicar". A publicação no Instagram é feita AQUI, com o token guardado nas Propriedades do script
 // (IG_TOKEN), via "API do Instagram com login do Instagram" (graph.instagram.com).
-var IG = { API: 'https://graph.instagram.com/v23.0', MIDIA_OK: 'https://raw.githubusercontent.com/zaquedesign/claudin-aprovacao/' };
+var IG = { API: 'https://graph.instagram.com/v23.0', API_FB: 'https://graph.facebook.com/v23.0', MIDIA_OK: 'https://raw.githubusercontent.com/zaquedesign/claudin-aprovacao/' };
 var AG_COLS = ['ID', 'Peça (id da pasta)', 'Cliente', 'Pasta', 'Título', 'Publicar em', 'Status', 'Agendado por',
   'Agendado em', 'Resultado', 'Link no Instagram'];
 
@@ -618,12 +618,12 @@ function devidos_() {
   } finally { lock.releaseLock(); }
 }
 
-function ig_(metodo, caminho, params) {
-  var token = PropertiesService.getScriptProperties().getProperty('IG_TOKEN');
+// Dois tipos de token: "IG..." (login do Instagram, graph.instagram.com) ou "EA..." (login unificado /
+// Facebook Login for Business, graph.facebook.com). No segundo, "/me/..." vira "/<id da conta do IG>/...".
+function tokenFacebook_(token) { return !/^IG/.test(token || ''); }
+
+function igRaw_(metodo, url, params) {
   var opts = { method: metodo, muteHttpExceptions: true };
-  params = params || {};
-  params.access_token = token;
-  var url = IG.API + caminho;
   if (metodo === 'get') url += '?' + Object.keys(params).map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
   else opts.payload = params;
   var r = UrlFetchApp.fetch(url, opts), j = JSON.parse(r.getContentText() || '{}');
@@ -631,6 +631,36 @@ function ig_(metodo, caminho, params) {
     throw new Error('Instagram: ' + ((j.error && (j.error.error_user_msg || j.error.message)) || r.getResponseCode()));
   }
   return j;
+}
+
+// Descobre (e guarda) o id da conta do Instagram quando o token é do tipo Facebook.
+function igUserId_() {
+  var props = PropertiesService.getScriptProperties(), id = props.getProperty('IG_USER_ID');
+  if (id) return id;
+  var token = props.getProperty('IG_TOKEN'), base = IG.API_FB, achado = null;
+  var tentativas = [
+    function () { var j = igRaw_('get', base + '/me', { fields: 'id,username', access_token: token }); return j.username ? j.id : null; },
+    function () { var j = igRaw_('get', base + '/me/accounts', { fields: 'instagram_business_account{id,username}', access_token: token });
+      var c = (j.data || []).filter(function (x) { return x.instagram_business_account; })[0]; return c && c.instagram_business_account.id; },
+    function () { var j = igRaw_('get', base + '/me/assigned_instagram_accounts', { fields: 'id,username', access_token: token });
+      return (j.data || [])[0] && j.data[0].id; }
+  ];
+  for (var i = 0; i < tentativas.length && !achado; i++) { try { achado = tentativas[i](); } catch (e) { /* tenta a próxima */ } }
+  if (!achado) throw new Error('Não achei a conta do Instagram com este token. Cadastre IG_USER_ID nas Propriedades do script.');
+  props.setProperty('IG_USER_ID', String(achado));
+  return String(achado);
+}
+
+function ig_(metodo, caminho, params) {
+  var token = PropertiesService.getScriptProperties().getProperty('IG_TOKEN');
+  params = params || {};
+  params.access_token = token;
+  var base = IG.API;
+  if (tokenFacebook_(token)) {
+    base = IG.API_FB;
+    if (/^\/me(\/|$)/.test(caminho)) caminho = caminho.replace(/^\/me/, '/' + igUserId_());
+  }
+  return igRaw_(metodo, base + caminho, params);
 }
 
 function esperarContainer_(id) {
@@ -708,6 +738,7 @@ function marcarPublicado_(pecaId, quando, feitos, erros) {
 function renovarTokenSePreciso_() {
   var props = PropertiesService.getScriptProperties();
   var ult = Number(props.getProperty('IG_TOKEN_RENOVADO') || 0);
+  if (tokenFacebook_(props.getProperty('IG_TOKEN'))) return;   // token do login unificado não precisa renovar
   if (Date.now() - ult < 7 * 86400000) return;
   try {
     var r = UrlFetchApp.fetch('https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=' +
@@ -719,8 +750,10 @@ function renovarTokenSePreciso_() {
 
 // Rode no editor depois de colar o IG_TOKEN nas Propriedades do script: confere a conta conectada.
 function testarInstagram() {
-  var j = ig_('get', '/me', { fields: 'user_id,username,account_type' });
-  Logger.log('Instagram conectado: @' + j.username + ' (' + j.account_type + ')');
+  var props = PropertiesService.getScriptProperties();
+  if (tokenFacebook_(props.getProperty('IG_TOKEN'))) props.deleteProperty('IG_USER_ID');
+  var j = ig_('get', '/me', { fields: 'id,username' });
+  Logger.log('Instagram conectado: @' + j.username + ' (id ' + j.id + ')');
   PropertiesService.getScriptProperties().setProperty('IG_TOKEN_RENOVADO', '0');
   renovarTokenSePreciso_();
   Logger.log('Token renovado e guardado. Pronto para publicar.');
