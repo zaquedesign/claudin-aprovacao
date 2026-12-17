@@ -37,6 +37,7 @@ function doGet(e) {
       case 'contagem': return { count: listarPendentes_().count };
       case 'historico': return historico_(Number(p.limite) || 30);
       case 'imagem': return imagemBase64_(p.id);
+      case 'peca': return pecaPorId_(p.id);
       case 'video': return videoBase64_(p.id);
       case 'push-estado': return pushEstado_();
       case 'agendamentos': return listarAgendamentos_(Number(p.limite) || 60);
@@ -158,34 +159,58 @@ function coletar_() {
   var textos = baixarTextos_(ids);
 
   var pecas = pendentes.map(function (x, i) {
-    var p = x.pasta, md = x.md, cliente = clienteDoMes[p.parents[0]] || '';
-    var m = p.name.match(/^(\d{4}-\d{2}-\d{2})_([^_]+)_(.+)$/) || [];
-    var imgs = semDuplicatas_((porPasta[p.id] || []).filter(ehMidia_),
-      p, raizDoMes[p.parents[0]])
-      .sort(function (a, b) { return a.name < b.name ? -1 : 1; });
-    return {
-      id: p.id, pasta: p.name, cliente: cliente, handle: CONFIG.HANDLES[cliente] || '',
-      tipo: m[2] || tipoManual_(imgs), dataPasta: m[1] || '', perfil: perfis[cliente] || null, manual: !!x.manual,
-      titulo: (md.match(/^#\s*PUBLICAR\s*[—-]\s*(.+)$/m) || [])[1] || (m[3] ? m[3].replace(/[-_]+/g, ' ') : p.name),
-      modelo: (campo_(md, 'Peça').match(/modelo\s+(M\d+)/i) || [])[1] || '',
-      agendado: limpar_(campo_(md, 'Data/horário')),
-      sugestao: dataSugerida_(campo_(md, 'Data/horário')) || (x.manual && m[1] ? dataSugerida_(m[1].split('-').reverse().join('/') + ', 19h') : ''),
-      canvas: (campo_(md, 'Canvas editável').match(/https:\/\/claude\.ai\/\S+/) || [])[0] || '',
-      status: limpar_(campo_(md, 'Status')),
-      legenda: textos[2 * i] || '', altText: textos[2 * i + 1] || '',
-      atencao: pontosDeAtencao_(md),
-      anteriores: respostasAnteriores_(md),
-      imagens: imgs.map(function (f) {
-        var md2 = f.videoMediaMetadata || f.imageMediaMetadata || {};
-        return { id: f.id, nome: f.name, papel: papel_(f), video: /^video\//.test(f.mimeType),
-          w: md2.width || 0, h: md2.height || 0, tamanho: Number(f.size || 0),
-          url: f.thumbnailLink ? f.thumbnailLink.replace(/=s\d+$/, '=s1600') : '' };
-      }),
-      link: p.webViewLink
-    };
+    var cliente = clienteDoMes[x.pasta.parents[0]] || '';
+    return montarPeca_(x.pasta, x.md, porPasta[x.pasta.id], textos[2 * i] || '', textos[2 * i + 1] || '',
+      cliente, perfis[cliente] || null, raizDoMes[x.pasta.parents[0]], !!x.manual);
   });
   pecas.sort(function (a, b) { return a.pasta < b.pasta ? -1 : 1; });
   return { count: pecas.length, pecas: pecas, geradoEm: new Date().toISOString() };
+}
+
+// Monta o objeto da peça como o app espera (usado em Pendentes e ao reabrir uma peça).
+function montarPeca_(p, md, arquivos, legenda, altText, cliente, perfil, raizCliente, manual) {
+  var m = p.name.match(/^(\d{4}-\d{2}-\d{2})_([^_]+)_(.+)$/) || [];
+  var imgs = semDuplicatas_((arquivos || []).filter(ehMidia_), p, raizCliente)
+    .sort(function (a, b) { return a.name < b.name ? -1 : 1; });
+  return {
+    id: p.id, pasta: p.name, cliente: cliente, handle: CONFIG.HANDLES[cliente] || '',
+    tipo: m[2] || tipoManual_(imgs), dataPasta: m[1] || '', perfil: perfil, manual: !!manual,
+    titulo: (md.match(/^#\s*PUBLICAR\s*[—-]\s*(.+)$/m) || [])[1] || (m[3] ? m[3].replace(/[-_]+/g, ' ') : p.name),
+    modelo: (campo_(md, 'Peça').match(/modelo\s+(M\d+)/i) || [])[1] || '',
+    agendado: limpar_(campo_(md, 'Data/horário')),
+    sugestao: dataSugerida_(campo_(md, 'Data/horário')) || (m[1] ? dataSugerida_(m[1].split('-').reverse().join('/') + ', 19h') : ''),
+    canvas: (campo_(md, 'Canvas editável').match(/https:\/\/claude\.ai\/\S+/) || [])[0] || '',
+    status: limpar_(campo_(md, 'Status')),
+    legenda: legenda, altText: altText,
+    atencao: pontosDeAtencao_(md),
+    anteriores: respostasAnteriores_(md),
+    imagens: imgs.map(function (f) {
+      var md2 = f.videoMediaMetadata || f.imageMediaMetadata || {};
+      return { id: f.id, nome: f.name, papel: papel_(f), video: /^video\//.test(f.mimeType),
+        w: md2.width || 0, h: md2.height || 0, tamanho: Number(f.size || 0),
+        url: f.thumbnailLink ? f.thumbnailLink.replace(/=s\d+$/, '=s1600') : '' };
+    }),
+    link: p.webViewLink
+  };
+}
+
+// Uma peça qualquer (já respondida ou agendada), para reabrir no app.
+function pecaPorId_(id) {
+  var p = Drive.Files.get(id, { fields: 'id,name,parents,webViewLink', supportsAllDrives: true });
+  var arquivos = listar_("'" + id + "' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'",
+    'id,name,parents,mimeType,thumbnailLink,createdTime,size,imageMediaMetadata(width,height),videoMediaMetadata(width,height,durationMillis)');
+  var mdF = achar_(arquivos, 'PUBLICAR.md');
+  var t = baixarTextos_([mdF && mdF.id, (acharLegenda_(arquivos) || {}).id, (achar_(arquivos, 'alt-text.txt') || {}).id]);
+  var mes = Drive.Files.get(p.parents[0], { fields: 'id,parents', supportsAllDrives: true });
+  var cli = Drive.Files.get(mes.parents[0], { fields: 'id,name', supportsAllDrives: true });
+  var perfilF = listar_("'" + cli.id + "' in parents and name contains 'perfil' and mimeType contains 'image/' and trashed = false", 'id,name,thumbnailLink')
+    .filter(function (f) { return /^perfil\.(png|jpe?g|webp)$/i.test(f.name); })[0];
+  var peca = montarPeca_(p, t[0] || '', arquivos, t[1] || '', t[2] || '', cli.name,
+    perfilF ? { id: perfilF.id, url: perfilF.thumbnailLink ? perfilF.thumbnailLink.replace(/=s\d+$/, '=s200') : '' } : null, cli.id, !mdF);
+  var ag = linhasAg_().filter(function (a) { return a.pecaId === id && /AGENDADO|ERRO|PUBLICANDO/.test(a.status); })[0];
+  peca.agendamento = ag ? { publicarEm: ag.publicarEm, comStories: ag.comStories, status: ag.status } : null;
+  peca.publicada = /PUBLICADO/i.test(peca.status);
+  return peca;
 }
 
 // Arte reexportada do Claude Design chega como um arquivo NOVO com o mesmo nome (ex.: 01.png).
@@ -382,7 +407,11 @@ function registrarResposta_(b) {
     var file = arq.hasNext() ? arq.next() : criarPublicarManual_(pasta);
     var md = file.getBlob().getDataAsString('UTF-8');
     var statusAtual = campo_(md, 'Status');
-    if (!/AGUARDANDO/i.test(statusAtual)) {
+    if (b.reabrir && /PUBLICADO/i.test(statusAtual)) throw new Error('Esta peça já foi publicada no Instagram');
+    if (b.reabrir && /PUBLICANDO/.test(linhasAg_().filter(function (a) { return a.pecaId === b.pecaId; }).map(function (a) { return a.status; }).join(' '))) {
+      throw new Error('Esta peça está sendo publicada agora');
+    }
+    if (!b.reabrir && !/AGUARDANDO/i.test(statusAtual)) {
       throw new Error('Esta peça já foi respondida: ' + limpar_(statusAtual));
     }
     var quando = Utilities.formatDate(new Date(), CONFIG.FUSO, 'dd/MM/yyyy HH:mm');
@@ -415,6 +444,13 @@ function registrarResposta_(b) {
       gravarCache_(c);
     }
     var ag = publicarEm ? gravarAgendamento_(b.pecaId, publicarEm, b.aprovador, !!b.comStories) : null;
+    // Reaberta e não aprovada (ou aprovada sem horário): cancela o agendamento que existia.
+    if (b.reabrir && !publicarEm) {
+      linhasAg_().forEach(function (a) {
+        if (a.pecaId === b.pecaId && /AGENDADO|ERRO/.test(a.status)) atualizarAg_(a.linha, { status: 'CANCELADO',
+          resultado: 'Peça reaberta por ' + b.aprovador + ' em ' + quando + ' (' + rotulo + ')' });
+      });
+    }
     return { status: limpar_(novoStatus), agendamento: ag };
   } finally { lock.releaseLock(); }
 }
@@ -458,10 +494,15 @@ function historico_(limite) {
   if (n < 2) return { itens: [] };
   var ini = Math.max(2, n - limite + 1);
   var linhas = sh.getRange(ini, 1, n - ini + 1, 9).getValues().reverse();
-  return { itens: linhas.map(function (r) {
+  var itens = linhas.map(function (r) {
     return { quando: r[0] instanceof Date ? r[0].toISOString() : String(r[0]), cliente: r[1], pasta: r[2], titulo: r[3],
-      decisao: r[4], consideracoes: r[5], aprovador: r[6], link: r[7], processado: r[8] };
-  }) };
+      decisao: r[4], consideracoes: r[5], aprovador: r[6], link: r[7], processado: r[8],
+      pecaId: (String(r[7]).match(/folders\/([\w-]{10,})/) || [])[1] || '' };
+  });
+  var capas = {};
+  try { capas = capasDasPecas_(itens.map(function (x) { return x.pecaId; })); } catch (e) { /* sem miniaturas */ }
+  itens.forEach(function (x) { x.capa = capas[x.pecaId] || null; });
+  return { itens: itens };
 }
 
 // ---------- Notificações push (usadas pelo GitHub Actions) ----------

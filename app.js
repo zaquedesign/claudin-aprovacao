@@ -175,7 +175,7 @@
   }
 
   // ---------- Card de publicação ----------
-  function montarCard(p) {
+  function montarCard(p, opts = {}) {
     const el = $('#tpl-card').content.firstElementChild.cloneNode(true);
     el.dataset.id = p.id;
     $('.tag', el).textContent = TIPO[p.tipo] || p.tipo || 'Post';
@@ -285,6 +285,17 @@
     const temVideo = p.imagens.some(i => i.video);
     const boxStories = $('.agenda__stories', form), comStories = form.comStories;
     boxStories.hidden = !(temFeed && temStories);
+    if (opts.reabrir) {
+      const ag = p.agendamento;
+      if (ag && new Date(ag.publicarEm) > new Date(Date.now() + 15 * 60000)) quando.value = paraInputLocal(ag.publicarEm);
+      if (ag) comStories.checked = !!ag.comStories;
+      const aviso = document.createElement('p');
+      aviso.className = 'reaberta';
+      aviso.textContent = p.publicada ? `Esta peça já foi publicada (${p.status}). Não dá para mudar por aqui.`
+        : `Situação atual: ${p.status || 'sem status'}${ag ? ' · agendada para ' + dataLonga(ag.publicarEm) : ''}. Escolha uma nova decisão abaixo.`;
+      form.prepend(aviso);
+      if (p.publicada) form.querySelectorAll('input, textarea, button').forEach(x => { x.disabled = true; });
+    }
     const notaBase = () => {
       const feedTxt = temFeed ? 'Feed' + (p.imagens.filter(i => i.papel !== 'stories').length > 1 ? ' (carrossel)' : '') + ' com a legenda' : '';
       if (!temFeed) return 'Os stories são publicados no horário escolhido.';
@@ -326,11 +337,17 @@
         const publicarEm = d === 'APROVADO' && liga.checked && quando.value ? new Date(quando.value).toISOString() : '';
         const corpo = { action: 'responder', pecaId: p.id, decisao: d, consideracoes: txt.value.trim(), aprovador: demo ? 'Isaac' : cfg.nome, publicarEm,
           comStories: !!(publicarEm && comStories.checked) };
+        if (opts.reabrir) corpo.reabrir = true;
         if (legendaNova !== null) corpo.legenda = legendaNova.trim();
         await apiPost(corpo);
         estado.agendamentos = null;
         sessionStorage.removeItem(rascunho);
         estado.historico = null;
+        if (opts.reabrir) {
+          toast(publicarEm ? `Atualizado e agendado para ${dataCurta(publicarEm)} ✓` : `${ROTULO[d]}: resposta atualizada ✓`);
+          opts.aoConcluir?.();
+          return;
+        }
         el.classList.add('saindo');
         setTimeout(() => {
           estado.pecas = estado.pecas.filter(x => x.id !== p.id);
@@ -437,8 +454,37 @@
   }
 
 
+  // ---------- Reabrir uma peça já respondida (mesmo formato do card de Pendentes) ----------
+  async function abrirEditor(pecaId) {
+    if (!pecaId) return toast('Não achei a pasta desta peça');
+    const ov = document.createElement('div');
+    ov.className = 'editor'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
+    ov.innerHTML = `<div class="editor__barra"><strong>Editar publicação</strong><button class="icon-btn" aria-label="Fechar">✕</button></div>
+      <div class="editor__corpo"><div class="esqueleto"></div></div>`;
+    const fechar = () => { ov.remove(); document.body.classList.remove('sem-rolagem'); };
+    ov.querySelector('.editor__barra button').onclick = fechar;
+    document.body.append(ov); document.body.classList.add('sem-rolagem');
+    try {
+      const p = await api('peca', { id: pecaId });
+      const card = montarCard(p, { reabrir: true, aoConcluir: () => {
+        fechar();
+        estado.historico = null; estado.agendamentos = null;
+        render(); carregar({ silencioso: true });
+      } });
+      ov.querySelector('.editor__corpo').replaceChildren(card);
+    } catch (e) {
+      ov.querySelector('.editor__corpo').innerHTML = `<div class="vazio"><h2>Não consegui abrir</h2><p>${esc(e.message)}</p></div>`;
+    }
+  }
+  function miniatura(capa, cls) {
+    const img = document.createElement('img');
+    img.className = cls; img.alt = ''; img.decoding = 'async';
+    if (capa) carregarImagem(img, capa);
+    return img;
+  }
+
   // ---------- Programação (calendário do mês) ----------
-  const ROT_ST = { AGENDADO: 'Agendado', PUBLICANDO: 'Publicando', PUBLICADO: 'Publicado', PARCIAL: 'Publicado em parte', ERRO: 'Erro', PENDENTE: 'Aguardando aprovação' };
+  const ROT_ST = { AGENDADO: 'Agendado', PUBLICANDO: 'Publicando', PUBLICADO: 'Publicado', PARCIAL: 'Publicado em parte', ERRO: 'Erro', APROVADO: 'Aprovado, sem horário' };
   function chaveDia(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 
   function itensProgramacao() {
@@ -446,21 +492,26 @@
       quando: a.publicarEm, titulo: a.titulo, cliente: a.cliente, status: a.status, capa: a.capa, link: a.link, pecaId: a.pecaId
     }));
     const comAg = new Set(ags.map(a => String(a.pecaId)));
-    const pend = estado.pecas.filter(p => !comAg.has(String(p.id))).map(p => {
-      const dia = (p.pasta.match(/^(\d{4}-\d{2}-\d{2})/) || [])[1];
-      const quando = p.sugestao || (dia ? dia + 'T12:00:00' : null);
-      const capa = p.imagens.find(i => i.papel !== 'stories') || p.imagens[0];
-      return quando && { quando, titulo: p.titulo, cliente: p.cliente, status: 'PENDENTE', capa, pecaId: p.id };
+    // Aprovadas sem horário marcado: última resposta da peça = APROVADO e nenhum agendamento ativo.
+    const ultima = {};
+    (estado.historico || []).forEach(r => { if (r.pecaId && !ultima[r.pecaId]) ultima[r.pecaId] = r; });   // histórico vem do mais novo
+    const pend = new Set(estado.pecas.map(p => String(p.id)));
+    const aprovadas = Object.values(ultima).filter(r => /^APROVADO/.test(r.decisao) && !comAg.has(r.pecaId) && !pend.has(r.pecaId)).map(r => {
+      const dia = (String(r.pasta).match(/^(\d{4}-\d{2}-\d{2})/) || [])[1];
+      return dia && { quando: dia + 'T12:00:00', semHora: true, titulo: r.titulo || r.pasta, cliente: r.cliente, status: 'APROVADO', capa: r.capa, pecaId: r.pecaId };
     }).filter(Boolean);
-    return ags.concat(pend).filter(x => !estado.filtro || x.cliente === estado.filtro)
+    return ags.concat(aprovadas).filter(x => !estado.filtro || x.cliente === estado.filtro)
       .sort((a, b) => new Date(a.quando) - new Date(b.quando));
   }
 
   async function renderProgramacao() {
     const lista = $('#lista');
-    if (!estado.agendamentos) {
+    if (!estado.agendamentos || !estado.historico) {
       lista.innerHTML = '<div class="esqueleto"></div>';
-      try { estado.agendamentos = await api('agendamentos', { limite: 200 }); }
+      try {
+        const [a, h] = await Promise.all([api('agendamentos', { limite: 200 }), api('historico', { limite: 200 })]);
+        estado.agendamentos = a; estado.historico = h.itens;
+      }
       catch (e) { lista.innerHTML = `<div class="vazio"><h2>Não consegui carregar</h2><p>${esc(e.message)}</p></div>`; return; }
     }
     if (estado.aba !== 'programacao') return;
@@ -476,12 +527,13 @@
       const d = new Date(inicio); d.setDate(inicio.getDate() + i);
       if (i >= 35 && d.getMonth() !== mes.getMonth()) break;
       const k = chaveDia(d), doDia = porDia[k] || [], fora = d.getMonth() !== mes.getMonth();
-      const x = doDia[0];
+      const x = doDia[0], comCapa = doDia.filter(y => y.capa).slice(0, 4);
+      const nM = comCapa.length >= 3 ? 4 : comCapa.length;
+      const mosaico = nM ? `<span class="cal__mosaico cal__mosaico--${nM}">${comCapa.slice(0, nM).map((y, j) => `<img data-k="${k}" data-j="${doDia.indexOf(y)}" alt="">`).join('')}</span>` : '';
       cels += `<button class="cal__dia${fora ? ' cal__dia--fora' : ''}${k === hoje ? ' cal__dia--hoje' : ''}${x ? ' cal__dia--tem' : ''}" data-dia="${k}" ${x ? '' : 'tabindex="-1"'} aria-label="${d.getDate()}${doDia.length ? ', ' + doDia.length + ' publicação(ões)' : ''}">
-        ${x && x.capa ? `<img class="cal__thumb" data-capa="${i}" alt="">` : ''}
+        ${mosaico}
         <span class="cal__num">${d.getDate()}</span>
-        ${x ? `<span class="cal__ponto cal__ponto--${x.status.toLowerCase()}"></span>` : ''}
-        ${doDia.length > 1 ? `<span class="cal__mais">+${doDia.length - 1}</span>` : ''}
+        ${doDia.length > 1 ? `<span class="cal__qtd">${doDia.length}</span>` : x ? `<span class="cal__ponto cal__ponto--${x.status.toLowerCase()}"></span>` : ''}
       </button>`;
     }
     const nomeMes = mes.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }).replace(/^./, c => c.toUpperCase());
@@ -494,14 +546,11 @@
       <p class="cal__resumo">${noMes.length ? `${noMes.length} publicaç${noMes.length > 1 ? 'ões' : 'ão'} no mês` : 'Nenhuma publicação neste mês'}</p>
       <div class="cal__semana">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map(l => `<span>${l}</span>`).join('')}</div>
       <div class="cal__grade">${cels}</div>
-      <div class="cal__legenda"><span><i class="cal__ponto cal__ponto--pendente"></i>Aguardando aprovação</span><span><i class="cal__ponto cal__ponto--agendado"></i>Agendado</span><span><i class="cal__ponto cal__ponto--publicado"></i>Publicado</span><span><i class="cal__ponto cal__ponto--erro"></i>Erro</span></div>
+      <div class="cal__legenda"><span><i class="cal__ponto cal__ponto--aprovado"></i>Aprovado, sem horário</span><span><i class="cal__ponto cal__ponto--agendado"></i>Agendado</span><span><i class="cal__ponto cal__ponto--publicado"></i>Publicado</span><span><i class="cal__ponto cal__ponto--erro"></i>Erro</span><span><i class="cal__qtd cal__qtd--leg">2</i>Mais de uma no dia</span></div>
       <div class="cal__lista" id="cal-lista"></div>
     </section>`;
     // miniaturas
-    lista.querySelectorAll('.cal__dia--tem').forEach(b => {
-      const x = porDia[b.dataset.dia][0], img = b.querySelector('.cal__thumb');
-      if (img && x.capa) carregarImagem(img, x.capa);
-    });
+    lista.querySelectorAll('.cal__mosaico img').forEach(img => carregarImagem(img, porDia[img.dataset.k][+img.dataset.j].capa));
     const mostrarDia = (k) => {
       lista.querySelectorAll('.cal__dia').forEach(b => b.classList.toggle('cal__dia--sel', b.dataset.dia === k));
       const doDia = porDia[k] || [], box = $('#cal-lista');
@@ -511,15 +560,20 @@
           ${x.capa ? `<img class="cal__item-img" data-n="${n}" alt="">` : '<div class="cal__item-img"></div>'}
           <div class="cal__item-txt">
             <strong>${esc(x.titulo)}</strong>
-            <span>${esc(new Date(x.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))} · ${esc(x.cliente)}</span>
-            <span class="estado estado--${x.status === 'PENDENTE' ? 'pendente' : x.status === 'AGENDADO' ? 'agendado' : /PUBLIC|PARCIAL/.test(x.status) ? 'publicado' : 'erro'}">${esc(ROT_ST[x.status] || x.status)}</span>
-            ${x.link ? `<a href="${esc(x.link)}" target="_blank" rel="noopener">Ver no Instagram</a>` : ''}
+            <span>${esc(x.cliente)}</span>
+            <span>${x.semHora ? 'Sem horário marcado' : esc(new Date(x.quando).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))}</span>
+            <span class="estado estado--${x.status === 'APROVADO' ? 'ok' : /AGENDADO|PUBLICANDO/.test(x.status) ? 'agendado' : /PUBLICADO/.test(x.status) ? 'publicado' : 'erro'}">${esc(ROT_ST[x.status] || x.status)}</span>
+            <div class="cal__item-acoes">
+              ${x.pecaId ? `<button class="btn btn--small" data-abrir="${esc(x.pecaId)}">Abrir para edição</button>` : ''}
+              ${x.link ? `<a href="${esc(x.link)}" target="_blank" rel="noopener">Ver no Instagram</a>` : ''}
+            </div>
           </div>
         </div>`).join('') : '<p class="cal__vazio">Nada programado neste dia.</p>');
       box.querySelectorAll('img.cal__item-img').forEach(img => {
         const x = doDia[+img.dataset.n]; carregarImagem(img, x.capa);
         img.onclick = () => abrirViewer(img.src, x.titulo);
       });
+      box.querySelectorAll('[data-abrir]').forEach(b => b.onclick = () => abrirEditor(b.dataset.abrir));
     };
     lista.querySelectorAll('.cal__dia--tem').forEach(b => b.onclick = () => mostrarDia(b.dataset.dia));
     $('#cal-ant').onclick = () => { estado.mes = new Date(mes.getFullYear(), mes.getMonth() - 1, 1); renderProgramacao(); };
@@ -546,32 +600,42 @@
     const ags = estado.agendamentos.itens || [];
     const ativos = ags.filter(a => /AGENDADO|PUBLICANDO|ERRO|PARCIAL/.test(a.status));
     const feitos = ags.filter(a => a.status === 'PUBLICADO').slice(0, 5);
+    const agsVis = [...ativos.sort((x, y) => x.publicarEm < y.publicarEm ? -1 : 1), ...feitos];
     const comAgenda = new Set(ags.filter(a => a.status !== 'CANCELADO').map(a => a.pecaId));
     const htmlAg = (ativos.length || feitos.length) ? `<h3 class="secao">Publicações agendadas</h3>
       ${estado.agendamentos.instagramConectado ? '' : '<p class="aviso-ig">O Instagram ainda não foi conectado. As publicações ficam agendadas e só saem depois da conexão.</p>'}
-      ${[...ativos.sort((x, y) => x.publicarEm < y.publicarEm ? -1 : 1), ...feitos].map(cardAgendamento).join('')}` : '';
-    lista.innerHTML = htmlAg + '<h3 class="secao">Respostas</h3>' + estado.historico.map(r => {
+      ${agsVis.map(cardAgendamento).join('')}` : '';
+    lista.innerHTML = htmlAg + '<h3 class="secao">Respostas</h3>' + estado.historico.map((r, n) => {
       const cls = /^APROVADO/.test(r.decisao) ? 'ok' : /ALTERA/.test(r.decisao) ? 'alt' : 'nao';
       const quando = new Date(r.quando);
       const q = isNaN(quando) ? r.quando : quando.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-      return `<article class="resp">
+      const pid = r.pecaId || pecaDoLink(r.link);
+      return `<article class="resp resp--clica" data-n="${n}" tabindex="0">
+        <div class="resp__thumb">${r.capa ? '' : '<span>🖼️</span>'}</div>
+        <div class="resp__corpo">
         <div class="resp__topo"><span>${esc(r.cliente)} · ${esc(q)} · ${esc(r.aprovador)}</span><span class="estado estado--${cls}">${esc(r.decisao)}</span></div>
         <p class="resp__titulo">${esc(String(r.titulo || r.pasta).replace(/^#\d+\s*/, ''))}</p>
         ${r.consideracoes ? `<p class="resp__consid">“${esc(r.consideracoes)}”</p>` : ''}
         <p class="resp__claudin">${r.processado ? '✓ Claudin: ' + esc(r.processado) : '⏳ Aguardando o Claudin dar sequência'}</p>
         ${/^APROVADO/.test(r.decisao) && pecaDoLink(r.link) && !comAgenda.has(pecaDoLink(r.link))
           ? `<div class="ag__acoes"><input type="datetime-local" step="300" data-peca="${esc(pecaDoLink(r.link))}"><button class="btn btn--small" data-acao="agendar" data-peca="${esc(pecaDoLink(r.link))}">Agendar publicação</button></div>` : ''}
+        ${pid ? `<div class="resp__abrir"><button class="btn btn--small" data-abrir="${esc(pid)}">Abrir para edição</button></div>` : ''}
+        </div>
       </article>`;
     }).join('');
     ligarAcoesAgendamento(lista);
+    ligarCardsClicaveis(lista, i => estado.historico[i].capa, '.resp');
+    ligarCardsClicaveis(lista, i => agsVis[i] && agsVis[i].capa, '.ag');
   }
 
   const ROT_AG = { AGENDADO: ['Agendado', 'agendado'], PUBLICANDO: ['Publicando…', 'agendado'], PUBLICADO: ['Publicado', 'publicado'],
     ERRO: ['Não publicou', 'erro'], PARCIAL: ['Publicou em parte', 'erro'] };
-  function cardAgendamento(a) {
+  function cardAgendamento(a, n) {
     const [rot, cls] = ROT_AG[a.status] || [a.status, 'agendado'];
     const editavel = /AGENDADO|ERRO/.test(a.status);
-    return `<article class="ag">
+    return `<article class="ag resp--clica" data-n="${n}" tabindex="0">
+      <div class="resp__thumb">${a.capa ? '' : '<span>🖼️</span>'}</div>
+      <div class="resp__corpo">
       <div class="ag__topo"><span>${esc(a.cliente)} · agendado por ${esc(a.por)}</span><span class="estado estado--${cls}">${esc(rot)}</span></div>
       <p class="ag__titulo">${esc(String(a.titulo || a.pasta).replace(/^#\d+\s*/, ''))}</p>
       <p class="ag__quando">📅 ${esc(dataLonga(a.publicarEm))}</p>
@@ -581,7 +645,24 @@
         <input type="datetime-local" step="300" value="${esc(paraInputLocal(a.publicarEm))}" data-peca="${esc(a.pecaId)}">
         <button class="btn btn--small" data-acao="agendar" data-peca="${esc(a.pecaId)}">Mudar horário</button>
         <button class="btn btn--small btn--ghost" data-acao="cancelar" data-id="${esc(a.id)}">Cancelar</button></div>` : ''}
+      ${a.pecaId && a.status !== 'PUBLICANDO' ? `<div class="resp__abrir"><button class="btn btn--small" data-abrir="${esc(a.pecaId)}">Abrir para edição</button></div>` : ''}
+      </div>
     </article>`;
+  }
+  // Card com miniatura à esquerda; tocar no card mostra o botão "Abrir para edição".
+  function ligarCardsClicaveis(lista, capaDe, sel) {
+    lista.querySelectorAll(sel + '.resp--clica').forEach(card => {
+      const capa = capaDe(+card.dataset.n), th = card.querySelector('.resp__thumb');
+      if (capa && th) th.append(miniatura(capa, 'resp__img'));
+      const alternar = (e) => {
+        if (e.target.closest('input, button, a, textarea, select')) return;
+        card.classList.toggle('resp--aberto');
+      };
+      card.onclick = alternar;
+      card.onkeydown = (e) => { if (e.key === 'Enter' && e.target === card) alternar(e); };
+      const b = card.querySelector('[data-abrir]');
+      if (b) b.onclick = () => abrirEditor(b.dataset.abrir);
+    });
   }
   function ligarAcoesAgendamento(lista) {
     lista.querySelectorAll('[data-acao]').forEach(b => b.onclick = async () => {
@@ -720,11 +801,17 @@
         legenda: 'Vídeo colocado direto na pasta.', atencao: [],
         imagens: [{ id: 'v1', papel: 'feed', video: true, w: 1080, h: 1920, tamanho: 99e6, url: arte('Reels', '#3B4C7A', '#111', 1080, 1920) }] }
     ];
-    const hist = [], ags = [];
+    const hist = [], ags = [], todas = {};
     const espera = (ms) => new Promise(r => setTimeout(r, ms));
     return {
-      async api(action) {
+      async api(action, params = {}) {
         await espera(350);
+        if (action === 'peca') {
+          const p = todas[params.id]; if (!p) throw new Error('Peça não encontrada');
+          const a = ags.find(x => x.pecaId === params.id && /AGENDADO|ERRO/.test(x.status));
+          const h = hist.find(x => x.pecaId === params.id);
+          return { ...p, id: params.id, status: h ? h.decisao + ' por Isaac' : '', agendamento: a ? { publicarEm: a.publicarEm, comStories: false, status: a.status } : null, publicada: false };
+        }
         if (action === 'pendentes') return { count: pecas.length, pecas };
         if (action === 'historico') return { itens: hist };
         if (action === 'agendamentos') return { itens: ags, instagramConectado: true, feedModo: 'recortar' };
@@ -739,10 +826,14 @@
           else { const h = hist.find(x => x.link?.includes(b.pecaId)); ags.unshift({ id: 'g' + Date.now(), pecaId: b.pecaId, cliente: h?.cliente || '', titulo: h?.titulo || '', publicarEm: b.publicarEm, status: 'AGENDADO', por: 'Isaac' }); }
           return { ok: true };
         }
-        const p = pecas.find(x => x.id === b.pecaId);
+        const pid = b.reabrir ? b.pecaId : b.pecaId + '0000000000';
+        const p = b.reabrir ? todas[pid] : pecas.find(x => x.id === b.pecaId);
         pecas = pecas.filter(x => x.id !== b.pecaId);
-        hist.unshift({ quando: new Date().toISOString(), cliente: p.cliente, titulo: p.titulo, decisao: ROTULO[b.decisao].toUpperCase(), consideracoes: b.consideracoes, aprovador: 'Isaac', processado: '', link: 'https://drive.google.com/drive/folders/' + p.id + '0000000000' });
-        if (b.publicarEm) ags.unshift({ id: 'g' + Date.now(), pecaId: p.id + '0000000000', cliente: p.cliente, titulo: p.titulo, publicarEm: b.publicarEm, status: 'AGENDADO', por: 'Isaac', capa: p.imagens[0] });
+        if (!b.reabrir) todas[pid] = p;
+        if (b.legenda != null) p.legenda = b.legenda;
+        hist.unshift({ quando: new Date().toISOString(), cliente: p.cliente, titulo: p.titulo, pasta: p.pasta, pecaId: pid, capa: p.imagens[0], decisao: ROTULO[b.decisao].toUpperCase(), consideracoes: b.consideracoes, aprovador: 'Isaac', processado: '', link: 'https://drive.google.com/drive/folders/' + pid });
+        if (b.reabrir) ags.filter(a => a.pecaId === pid && /AGENDADO|ERRO/.test(a.status)).forEach(a => { a.status = 'CANCELADO'; });
+        if (b.publicarEm) ags.unshift({ id: 'g' + Date.now(), pecaId: pid, cliente: p.cliente, titulo: p.titulo, publicarEm: b.publicarEm, status: 'AGENDADO', por: 'Isaac', capa: p.imagens[0] });
         return { ok: true };
       }
     };

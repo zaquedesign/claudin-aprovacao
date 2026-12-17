@@ -1,4 +1,10 @@
 # Changelog
+## v1.8 — Miniaturas, reabrir para edição e Programação só com aprovadas (17/12/2026)
+- Respondidas: cada card (respostas e publicações agendadas) mostra a miniatura da arte à esquerda. Tocar no card mostra o botão "Abrir para edição", que abre a peça no mesmo formato do card de Pendentes (preview, legenda editável, decisão e agendamento). Uma nova decisão substitui a anterior; se a peça tinha horário, o agendamento antigo é cancelado e vale o novo. Peça já publicada abre só para consulta.
+- Programação: mostra só publicações aprovadas (agendadas, publicadas, com erro e aprovadas ainda sem horário, na data da pasta). Cada item do dia tem "Abrir para edição".
+- Dias com várias publicações: mosaico de miniaturas (2 = lado a lado; 3 ou mais = grade 2×2) com um selo laranja com a quantidade.
+- Backend: ação `peca` (uma peça por id, com o agendamento ativo), `reabrir` na resposta e `pecaId`/`capa` no histórico.
+
 ## v1.7 — Stories à parte, legenda editável, peças manuais e vídeos (17/12/2026)
 - Agendamento publica só o feed; os stories saem junto apenas com a opção "Publicar os stories junto, no mesmo horário" ligada (coluna "Stories junto" na aba Agendamentos). Peça só de stories continua saindo normalmente.
 - "Editar legenda" no card: a legenda nova é gravada no legenda.txt da peça ao enviar a decisão (registro "LEGENDA EDITADA NO APP" no PUBLICAR.md).

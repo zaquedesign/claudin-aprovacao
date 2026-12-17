@@ -320,17 +320,15 @@ button { cursor: pointer; }
 .cal__dia--tem { cursor: pointer; }
 .cal__dia--fora { opacity: .35; }
 .cal__dia--sel { outline: 2px solid var(--accent, #F49234); outline-offset: 1px; }
-.cal__thumb { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .cal__num { position: absolute; top: 3px; left: 5px; font-size: 12px; font-weight: 600; }
 .cal__dia--tem .cal__num { color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.8); }
 .cal__dia--hoje .cal__num { background: var(--accent, #F49234); color: #fff; border-radius: 10px; padding: 0 6px; text-shadow: none; }
 .cal__ponto { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid #fff; }
 .cal__dia .cal__ponto { position: absolute; bottom: 4px; right: 4px; }
-.cal__ponto--pendente { background: #9aa0a6; }
+.cal__ponto--aprovado { background: #f5b400; }
 .cal__ponto--agendado, .cal__ponto--publicando { background: #2f7de1; }
 .cal__ponto--publicado, .cal__ponto--parcial { background: #2e9e5b; }
 .cal__ponto--erro { background: #d93025; }
-.cal__mais { position: absolute; bottom: 3px; left: 4px; font-size: 11px; font-weight: 700; color: #fff; background: rgba(0,0,0,.55); border-radius: 8px; padding: 0 5px; }
 .cal__legenda { display: flex; flex-wrap: wrap; gap: 6px 14px; justify-content: center; margin: 12px 0 4px; font-size: 12px; color: var(--muted, #777); }
 .cal__legenda span { display: inline-flex; align-items: center; gap: 5px; }
 .cal__legenda .cal__ponto { border-color: transparent; }
@@ -341,3 +339,32 @@ button { cursor: pointer; }
 .cal__vazio { color: var(--muted, #777); font-size: 14px; }
 .estado--pendente { color: #5f6368; }
 .tag--manual { background: var(--line); color: var(--muted); }
+
+/* v1.8: mosaico no calendário (1 = inteira, 2 = lado a lado, 3+ = 2x2) */
+.cal__mosaico { position: absolute; inset: 0; display: grid; gap: 1px; background: var(--surface); }
+.cal__mosaico img { width: 100%; height: 100%; object-fit: cover; min-width: 0; min-height: 0; display: block; background: var(--line); }
+.cal__mosaico--2 { grid-template-columns: 1fr 1fr; }
+.cal__mosaico--4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.cal__qtd { position: absolute; bottom: 3px; right: 3px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+  background: var(--accent); color: #fff; font: 700 11px/18px system-ui, sans-serif; font-style: normal; text-align: center; box-shadow: 0 0 0 1.5px #fff; }
+.cal__legenda .cal__qtd { position: static; display: inline-block; box-shadow: none; margin-right: 2px; }
+.cal__item-acoes { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+
+/* v1.8: cards com miniatura (Respondidas e agendadas) */
+.resp--clica { display: grid; grid-template-columns: 64px 1fr; gap: 12px; align-items: start; cursor: pointer; }
+.resp__thumb { width: 64px; aspect-ratio: 4 / 5; border-radius: 8px; overflow: hidden; background: var(--line); display: grid; place-items: center; font-size: 22px; }
+.resp__img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.resp__corpo { min-width: 0; display: grid; gap: 6px; }
+.resp .resp__corpo { gap: 0; }
+.resp__abrir { display: none; margin-top: 10px; }
+.resp--aberto .resp__abrir { display: block; }
+.resp--aberto { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+
+/* v1.8: reabrir peça para edição */
+.editor { position: fixed; inset: 0; z-index: 60; background: var(--bg, #f4f1ec); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.editor__barra { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding: calc(10px + env(safe-area-inset-top)) 16px 10px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.editor__corpo { max-width: 560px; margin: 0 auto; padding: 16px 12px 40px; }
+body.sem-rolagem { overflow: hidden; }
+.reaberta { margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); font-size: 13.5px; }
+.cal__item-txt .estado { align-self: flex-start; }
