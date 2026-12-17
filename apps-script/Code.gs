@@ -207,9 +207,13 @@ function pecaPorId_(id) {
     .filter(function (f) { return /^perfil\.(png|jpe?g|webp)$/i.test(f.name); })[0];
   var peca = montarPeca_(p, t[0] || '', arquivos, t[1] || '', t[2] || '', cli.name,
     perfilF ? { id: perfilF.id, url: perfilF.thumbnailLink ? perfilF.thumbnailLink.replace(/=s\d+$/, '=s200') : '' } : null, cli.id, !mdF);
-  var ag = linhasAg_().filter(function (a) { return a.pecaId === id && /AGENDADO|ERRO|PUBLICANDO/.test(a.status); })[0];
+  var linhas = linhasAg_().filter(function (a) { return a.pecaId === id; });
+  var ag = linhas.filter(function (a) { return /AGENDADO|ERRO|PUBLICANDO/.test(a.status); })[0];
+  var pub = linhas.filter(function (a) { return /PUBLICADO|PARCIAL/.test(a.status); }).pop();
   peca.agendamento = ag ? { publicarEm: ag.publicarEm, comStories: ag.comStories, status: ag.status } : null;
-  peca.publicada = /PUBLICADO/i.test(peca.status);
+  peca.publicada = /PUBLICADO/i.test(peca.status) || !!pub;
+  peca.publicadoEm = pub ? (pub.em instanceof Date ? pub.em.toISOString() : String(pub.publicarEm)) : '';
+  if (pub) peca.publicadoComStories = !!pub.comStories;
   return peca;
 }
 

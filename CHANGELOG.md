@@ -1,4 +1,7 @@
 # Changelog
+## v1.8.1 — Data/hora ao reabrir peça aprovada (17/12/2026)
+- Ao abrir para edição uma peça aprovada, o card já vem em "Aprovado" com o campo de data/hora programado. Se ainda não foi publicada, a data e o horário podem ser alterados. Se já foi publicada, o campo mostra quando saiu, em cinza e desabilitado.
+
 ## v1.8 — Miniaturas, reabrir para edição e Programação só com aprovadas (17/12/2026)
 - Respondidas: cada card (respostas e publicações agendadas) mostra a miniatura da arte à esquerda. Tocar no card mostra o botão "Abrir para edição", que abre a peça no mesmo formato do card de Pendentes (preview, legenda editável, decisão e agendamento). Uma nova decisão substitui a anterior; se a peça tinha horário, o agendamento antigo é cancelado e vale o novo. Peça já publicada abre só para consulta.
 - Programação: mostra só publicações aprovadas (agendadas, publicadas, com erro e aprovadas ainda sem horário, na data da pasta). Cada item do dia tem "Abrir para edição".

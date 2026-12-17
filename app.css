@@ -368,3 +368,5 @@ button { cursor: pointer; }
 body.sem-rolagem { overflow: hidden; }
 .reaberta { margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); font-size: 13.5px; }
 .cal__item-txt .estado { align-self: flex-start; }
+.agenda--publicada { opacity: .6; filter: grayscale(1); }
+.agenda--publicada input { background: var(--line) !important; cursor: not-allowed; }

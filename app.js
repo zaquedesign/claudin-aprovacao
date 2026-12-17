@@ -287,8 +287,21 @@
     boxStories.hidden = !(temFeed && temStories);
     if (opts.reabrir) {
       const ag = p.agendamento;
-      if (ag && new Date(ag.publicarEm) > new Date(Date.now() + 15 * 60000)) quando.value = paraInputLocal(ag.publicarEm);
-      if (ag) comStories.checked = !!ag.comStories;
+      // Peça aprovada: abre já em "Aprovado" com a data/hora programada à vista.
+      if (/^APROVADO|PUBLICADO/i.test(p.status || '') || p.publicada) form.d.value = 'APROVADO';
+      if (p.publicada) {
+        quando.removeAttribute('min');
+        quando.value = paraInputLocal(p.publicadoEm || ag?.publicarEm || '');
+        liga.checked = true; comStories.checked = !!p.publicadoComStories;
+        agenda.classList.add('agenda--publicada');
+        $('.agenda__liga', form).lastChild.textContent = ' Publicado no Instagram em';
+      } else if (ag) {
+        quando.removeAttribute('min');
+        quando.value = paraInputLocal(ag.publicarEm);
+        liga.checked = true; comStories.checked = !!ag.comStories;
+      } else if (/^APROVADO/i.test(p.status || '')) {
+        liga.checked = !!quando.value;
+      }
       const aviso = document.createElement('p');
       aviso.className = 'reaberta';
       aviso.textContent = p.publicada ? `Esta peça já foi publicada (${p.status}). Não dá para mudar por aqui.`
@@ -303,6 +316,7 @@
       return comStories.checked ? feedTxt + ' + stories no mesmo horário.' : feedTxt + '. Os stories não saem junto: publique-os à parte, ou ligue a opção acima.';
     };
     liga.onchange = () => { quando.disabled = !liga.checked; atualizar(); };
+    if (!p.publicada) quando.disabled = !liga.checked;
 
     const atualizar = () => {
       const d = form.d.value;
