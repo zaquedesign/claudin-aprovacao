@@ -370,3 +370,4 @@ body.sem-rolagem { overflow: hidden; }
 .cal__item-txt .estado { align-self: flex-start; }
 .agenda--publicada { opacity: .6; filter: grayscale(1); }
 .agenda--publicada input { background: var(--line) !important; cursor: not-allowed; }
+.opcao input:disabled + span { opacity: .55; cursor: not-allowed; }

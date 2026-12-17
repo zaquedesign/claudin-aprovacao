@@ -335,6 +335,7 @@
       btn.dataset.d = d || '';
       btn.textContent = !d ? 'Escolha uma opção' : semData ? 'Escolha a data da publicação'
         : (ok ? (d === 'APROVADO' && liga.checked ? 'Aprovar e agendar' : `Enviar: ${ROTULO[d]}`) : 'Escreva as considerações');
+      if (opts.reabrir && p.publicada) { btn.disabled = true; btn.textContent = 'Já publicada no Instagram'; }
       sessionStorage.setItem(rascunho, JSON.stringify({ d, t: txt.value, l: legendaNova }));
     };
     form.addEventListener('change', atualizar);
