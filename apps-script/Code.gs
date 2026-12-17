@@ -212,7 +212,7 @@ function pecaPorId_(id) {
   var pub = linhas.filter(function (a) { return /PUBLICADO|PARCIAL/.test(a.status); }).pop();
   peca.agendamento = ag ? { publicarEm: ag.publicarEm, comStories: ag.comStories, status: ag.status } : null;
   peca.publicada = /PUBLICADO/i.test(peca.status) || !!pub;
-  peca.publicadoEm = pub ? (pub.em instanceof Date ? pub.em.toISOString() : String(pub.publicarEm)) : '';
+  peca.publicadoEm = pub ? String(pub.publicarEm) : '';   // horário programado em que saiu
   if (pub) peca.publicadoComStories = !!pub.comStories;
   return peca;
 }
