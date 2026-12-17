@@ -37,6 +37,7 @@ function doGet(e) {
       case 'contagem': return { count: listarPendentes_().count };
       case 'historico': return historico_(Number(p.limite) || 30);
       case 'imagem': return imagemBase64_(p.id);
+      case 'video': return videoBase64_(p.id);
       case 'push-estado': return pushEstado_();
       case 'agendamentos': return listarAgendamentos_(Number(p.limite) || 60);
       case 'devidos': return devidos_();
@@ -87,7 +88,7 @@ function pastaClientes_() {
 }
 
 // Sobe este número quando mudar os campos das peças (invalida o cache antigo).
-var FORMATO_CACHE = 5;
+var FORMATO_CACHE = 6;
 
 function listarPendentes_(forcar) {
   if (!forcar) {
@@ -130,7 +131,7 @@ function coletar_() {
   });
   var arquivos = emLotes_(pastas.map(function (p) { return p.id; }), function (q) {
     return listar_('(' + q + ") and trashed = false and mimeType != 'application/vnd.google-apps.folder'",
-      'id,name,parents,mimeType,thumbnailLink,createdTime');
+      'id,name,parents,mimeType,thumbnailLink,createdTime,size,imageMediaMetadata(width,height),videoMediaMetadata(width,height,durationMillis)');
   });
   var porPasta = {};
   arquivos.forEach(function (f) { (porPasta[f.parents[0]] = porPasta[f.parents[0]] || []).push(f); });
@@ -142,35 +143,42 @@ function coletar_() {
   comPublicar.forEach(function (p, i) {
     if (/AGUARDANDO/i.test(campo_(mds[i], 'Status'))) pendentes.push({ pasta: p, md: mds[i] });
   });
+  // Peças colocadas manualmente na pasta: sem PUBLICAR.md, mas com arte ou vídeo.
+  pastas.forEach(function (p) {
+    if (achar_(porPasta[p.id], 'PUBLICAR.md')) return;
+    if ((porPasta[p.id] || []).some(ehMidia_)) pendentes.push({ pasta: p, md: '', manual: true });
+  });
 
   // Legendas e alt-text só das pendentes
   var ids = [];
   pendentes.forEach(function (x) {
     var fs = porPasta[x.pasta.id];
-    ids.push((achar_(fs, 'legenda.txt') || {}).id, (achar_(fs, 'alt-text.txt') || {}).id);
+    ids.push((acharLegenda_(fs) || {}).id, (achar_(fs, 'alt-text.txt') || {}).id);
   });
   var textos = baixarTextos_(ids);
 
   var pecas = pendentes.map(function (x, i) {
     var p = x.pasta, md = x.md, cliente = clienteDoMes[p.parents[0]] || '';
     var m = p.name.match(/^(\d{4}-\d{2}-\d{2})_([^_]+)_(.+)$/) || [];
-    var imgs = semDuplicatas_((porPasta[p.id] || []).filter(function (f) { return /^image\//.test(f.mimeType); }),
+    var imgs = semDuplicatas_((porPasta[p.id] || []).filter(ehMidia_),
       p, raizDoMes[p.parents[0]])
       .sort(function (a, b) { return a.name < b.name ? -1 : 1; });
     return {
       id: p.id, pasta: p.name, cliente: cliente, handle: CONFIG.HANDLES[cliente] || '',
-      tipo: m[2] || '', dataPasta: m[1] || '', perfil: perfis[cliente] || null,
-      titulo: (md.match(/^#\s*PUBLICAR\s*[—-]\s*(.+)$/m) || [])[1] || p.name,
+      tipo: m[2] || tipoManual_(imgs), dataPasta: m[1] || '', perfil: perfis[cliente] || null, manual: !!x.manual,
+      titulo: (md.match(/^#\s*PUBLICAR\s*[—-]\s*(.+)$/m) || [])[1] || (m[3] ? m[3].replace(/[-_]+/g, ' ') : p.name),
       modelo: (campo_(md, 'Peça').match(/modelo\s+(M\d+)/i) || [])[1] || '',
       agendado: limpar_(campo_(md, 'Data/horário')),
-      sugestao: dataSugerida_(campo_(md, 'Data/horário')),
+      sugestao: dataSugerida_(campo_(md, 'Data/horário')) || (x.manual && m[1] ? dataSugerida_(m[1].split('-').reverse().join('/') + ', 19h') : ''),
       canvas: (campo_(md, 'Canvas editável').match(/https:\/\/claude\.ai\/\S+/) || [])[0] || '',
       status: limpar_(campo_(md, 'Status')),
       legenda: textos[2 * i] || '', altText: textos[2 * i + 1] || '',
       atencao: pontosDeAtencao_(md),
       anteriores: respostasAnteriores_(md),
       imagens: imgs.map(function (f) {
-        return { id: f.id, nome: f.name, papel: /stories/i.test(f.name) ? 'stories' : 'feed',
+        var md2 = f.videoMediaMetadata || f.imageMediaMetadata || {};
+        return { id: f.id, nome: f.name, papel: papel_(f), video: /^video\//.test(f.mimeType),
+          w: md2.width || 0, h: md2.height || 0, tamanho: Number(f.size || 0),
           url: f.thumbnailLink ? f.thumbnailLink.replace(/=s\d+$/, '=s1600') : '' };
       }),
       link: p.webViewLink
@@ -235,6 +243,38 @@ function achar_(lista, nome) {
   return (lista || []).filter(function (f) { return f.name === nome; })[0];
 }
 
+// Arte ou vídeo da peça (não conta a foto de perfil).
+function ehMidia_(f) { return /^(image|video)\//.test(f.mimeType) && !/^perfil\./i.test(f.name); }
+
+// Stories: nome com "stories"/"story" ou formato em pé 9:16 (bem mais alto que o feed).
+function papel_(f) {
+  if (/stor(y|ies)/i.test(f.name)) return 'stories';
+  var m = f.videoMediaMetadata || f.imageMediaMetadata || {};
+  return m.width && m.height / m.width > 1.6 && !/^video\//.test(f.mimeType) ? 'stories' : 'feed';
+}
+
+function tipoManual_(midias) {
+  var feed = midias.filter(function (f) { return papel_(f) === 'feed'; });
+  if (feed.some(function (f) { return /^video\//.test(f.mimeType); })) return 'reels';
+  if (feed.length > 1) return 'carrossel';
+  return feed.length ? 'feed' : 'stories';
+}
+
+// legenda.txt; se não houver, o primeiro .txt da pasta (menos alt-text e PUBLICAR).
+function acharLegenda_(lista) {
+  return achar_(lista, 'legenda.txt') || (lista || []).filter(function (f) {
+    return /\.txt$/i.test(f.name) && !/alt-text|publicar|primeiro-comentario/i.test(f.name);
+  }).sort(function (a, b) { return a.name < b.name ? -1 : 1; })[0];
+}
+
+// Vídeo para a prévia do app (até 15 MB; acima disso o app abre a prévia do Drive).
+function videoBase64_(id) {
+  var f = DriveApp.getFileById(id);
+  if (f.getSize() > 15 * 1024 * 1024) throw new Error('Vídeo grande demais para a prévia');
+  var blob = f.getBlob();
+  return { mime: blob.getContentType(), base64: Utilities.base64Encode(blob.getBytes()) };
+}
+
 // Baixa vários arquivos de texto em paralelo (bem mais rápido que um por um).
 function baixarTextos_(ids) {
   var tk = ScriptApp.getOAuthToken();
@@ -288,7 +328,7 @@ function mudouDesde_(iso) {
   if (!iso) return true;
   try {
     var t = new Date(new Date(iso).getTime() - 60000).toISOString();
-    var r = Drive.Files.list({ q: "modifiedTime > '" + t + "' and trashed = false and (name = 'PUBLICAR.md' or name = 'legenda.txt' or mimeType contains 'image/')",
+    var r = Drive.Files.list({ q: "modifiedTime > '" + t + "' and trashed = false and (name = 'PUBLICAR.md' or mimeType = 'text/plain' or mimeType contains 'image/' or mimeType contains 'video/')",
       pageSize: 1, fields: 'files(id)', supportsAllDrives: true, includeItemsFromAllDrives: true });
     return (r.files || []).length > 0;
   } catch (e) { return false; }
@@ -299,7 +339,7 @@ function respostasAnteriores_(md) {
   md = String(md || '').replace(/\r/g, '');
   var bloco = (md.split(/^##\s*Respostas de aprovação.*$/mi)[1] || '').split(/^##\s/m)[0];
   return bloco.split('\n').map(function (l) { return l.match(/^-\s*(.+?)\s·\s(.+?)\s·\s([^·"]+?)(?:\s·\s"(.*)")?\s*$/); })
-    .filter(Boolean)
+    .filter(function (m) { return m && !/LEGENDA EDITADA/i.test(m[3]); })
     .map(function (m) { return { quando: m[1], aprovador: m[2], decisao: m[3].trim(), consideracoes: m[4] || '' }; });
 }
 
@@ -339,8 +379,7 @@ function registrarResposta_(b) {
   try {
     var pasta = DriveApp.getFolderById(b.pecaId);
     var arq = pasta.getFilesByName('PUBLICAR.md');
-    if (!arq.hasNext()) throw new Error('PUBLICAR.md não encontrado');
-    var file = arq.next();
+    var file = arq.hasNext() ? arq.next() : criarPublicarManual_(pasta);
     var md = file.getBlob().getDataAsString('UTF-8');
     var statusAtual = campo_(md, 'Status');
     if (!/AGUARDANDO/i.test(statusAtual)) {
@@ -353,6 +392,12 @@ function registrarResposta_(b) {
     md = md.replace(/^(\|\s*Status\s*\|\s*)(.*?)(\s*\|\s*)$/mi, '$1' + novoStatus + '$3');
     if (b.decisao === 'APROVADO') {
       md = md.replace(/^-\s*\[\s\]\s*(Isaac\/André:\s*aprovar a arte e a legenda.*)$/mi, '- [x] $1');
+    }
+    if (typeof b.legenda === 'string') {
+      salvarLegenda_(pasta, b.legenda);
+      var nota = '- ' + quando + ' · ' + b.aprovador + ' · LEGENDA EDITADA NO APP';
+      if (/^##\s*Respostas de aprovação/mi.test(md)) md = md.replace(/\s*$/, '\n' + nota + '\n');
+      else md = md.replace(/\s*$/, '\n\n## Respostas de aprovação (app)\n' + nota + '\n');
     }
     var linha = '- ' + quando + ' · ' + b.aprovador + ' · ' + rotulo +
       (consid ? ' · "' + consid.replace(/\s*\n\s*/g, ' / ') + '"' : '');
@@ -369,9 +414,27 @@ function registrarResposta_(b) {
       c.count = c.pecas.length;
       gravarCache_(c);
     }
-    var ag = publicarEm ? gravarAgendamento_(b.pecaId, publicarEm, b.aprovador) : null;
+    var ag = publicarEm ? gravarAgendamento_(b.pecaId, publicarEm, b.aprovador, !!b.comStories) : null;
     return { status: limpar_(novoStatus), agendamento: ag };
   } finally { lock.releaseLock(); }
+}
+
+// Peça colocada à mão na pasta: cria o PUBLICAR.md na primeira resposta.
+function criarPublicarManual_(pasta) {
+  var m = pasta.getName().match(/^(\d{4}-\d{2}-\d{2})_([^_]+)_(.+)$/) || [];
+  var md = '# PUBLICAR — ' + (m[3] ? m[3].replace(/[-_]+/g, ' ') : pasta.getName()) + '\n\n' +
+    '| Campo | Valor |\n|---|---|\n' +
+    '| Status | AGUARDANDO APROVAÇÃO |\n' +
+    '| Peça | Adicionada manualmente na pasta (reconhecida pelo app) |\n' +
+    (m[1] ? '| Data/horário | ' + m[1].split('-').reverse().join('/') + ' |\n' : '');
+  return pasta.createFile('PUBLICAR.md', md, 'text/markdown');
+}
+
+function salvarLegenda_(pasta, texto) {
+  texto = String(texto).replace(/\r/g, '').trim().slice(0, 2200);   // limite do Instagram
+  var it = pasta.getFilesByName('legenda.txt');
+  if (it.hasNext()) it.next().setContent(texto);
+  else pasta.createFile('legenda.txt', texto, 'text/plain');
 }
 
 function planilha_() {
@@ -470,7 +533,7 @@ function trocarToken() {
 // (IG_TOKEN), via "API do Instagram com login do Instagram" (graph.instagram.com).
 var IG = { API: 'https://graph.instagram.com/v23.0', API_FB: 'https://graph.facebook.com/v23.0', MIDIA_OK: 'https://raw.githubusercontent.com/zaquedesign/claudin-aprovacao/' };
 var AG_COLS = ['ID', 'Peça (id da pasta)', 'Cliente', 'Pasta', 'Título', 'Publicar em', 'Status', 'Agendado por',
-  'Agendado em', 'Resultado', 'Link no Instagram'];
+  'Agendado em', 'Resultado', 'Link no Instagram', 'Stories junto'];
 
 // "16/12/2026 (ter), 19h" -> ISO no fuso de Brasília; '' se não entender.
 function dataSugerida_(texto) {
@@ -500,6 +563,10 @@ function abaAgendamentos_() {
   sh.getRange('I:I').setNumberFormat('dd/MM/yyyy HH:mm');
   return sh;
 }
+// Planilhas criadas antes da coluna "Stories junto".
+function garantirColunaStories_(sh) {
+  if (sh.getRange(1, 12).getValue() !== 'Stories junto') sh.getRange(1, 12).setValue('Stories junto');
+}
 
 function linhasAg_() {
   var sh = abaAgendamentos_(), n = sh.getLastRow();
@@ -507,14 +574,15 @@ function linhasAg_() {
   return sh.getRange(2, 1, n - 1, AG_COLS.length).getValues().map(function (r, i) {
     return { linha: i + 2, id: String(r[0]), pecaId: r[1], cliente: r[2], pasta: r[3], titulo: r[4],
       publicarEm: r[5] instanceof Date ? r[5].toISOString() : String(r[5]), status: r[6], por: r[7],
-      em: r[8] instanceof Date ? r[8].toISOString() : String(r[8]), resultado: r[9], link: r[10] };
+      em: r[8] instanceof Date ? r[8].toISOString() : String(r[8]), resultado: r[9], link: r[10],
+      comStories: String(r[11]).toUpperCase() === 'SIM' };
   });
 }
 
 function atualizarAg_(linha, campos) {
   var sh = abaAgendamentos_();
   Object.keys(campos).forEach(function (k) {
-    var col = { publicarEm: 6, status: 7, por: 8, em: 9, resultado: 10, link: 11 }[k];
+    var col = { publicarEm: 6, status: 7, por: 8, em: 9, resultado: 10, link: 11, comStories: 12 }[k];
     sh.getRange(linha, col).setValue(campos[k]);
   });
 }
@@ -530,24 +598,29 @@ function infoPeca_(pecaId) {
 }
 
 // Cria ou muda o agendamento de uma peça (só se estiver APROVADA e ainda não publicada).
-function gravarAgendamento_(pecaId, data, por) {
+function gravarAgendamento_(pecaId, data, por, comStories) {
   var info = infoPeca_(pecaId);
   if (!/^APROVADO/i.test(info.status)) throw new Error('Só dá para agendar peça aprovada (status: ' + info.status + ')');
   var ativo = linhasAg_().filter(function (a) { return a.pecaId === pecaId && /AGENDADO|PUBLICANDO|ERRO/.test(a.status); })[0];
   if (ativo && ativo.status === 'PUBLICANDO') throw new Error('Esta peça está sendo publicada agora');
   if (ativo) {
-    atualizarAg_(ativo.linha, { publicarEm: data, status: 'AGENDADO', por: por, em: new Date(), resultado: '' });
+    var campos = { publicarEm: data, status: 'AGENDADO', por: por, em: new Date(), resultado: '' };
+    if (typeof comStories === 'boolean') campos.comStories = comStories ? 'SIM' : 'NÃO';
+    atualizarAg_(ativo.linha, campos);
     return { id: ativo.id, publicarEm: data.toISOString() };
   }
   var id = Utilities.getUuid().slice(0, 8);
-  abaAgendamentos_().appendRow([id, pecaId, info.cliente, info.pasta.getName(), info.titulo, data, 'AGENDADO', por, new Date(), '', '']);
+  var sh = abaAgendamentos_(); garantirColunaStories_(sh);
+  sh.appendRow([id, pecaId, info.cliente, info.pasta.getName(), info.titulo, data, 'AGENDADO', por, new Date(), '', '',
+    comStories ? 'SIM' : 'NÃO']);
   return { id: id, publicarEm: data.toISOString() };
 }
 
 function agendar_(b) {
   if (CONFIG.APROVADORES.indexOf(b.aprovador) < 0 && b.aprovador !== 'Zaquê') throw new Error('Quem está agendando?');
   var lock = LockService.getScriptLock(); lock.waitLock(20000);
-  try { return gravarAgendamento_(b.pecaId, validarData_(b.publicarEm), b.aprovador); }
+  try { return gravarAgendamento_(b.pecaId, validarData_(b.publicarEm), b.aprovador,
+    typeof b.comStories === 'boolean' ? b.comStories : undefined); }
   finally { lock.releaseLock(); }
 }
 
@@ -577,8 +650,8 @@ function capasDasPecas_(ids) {
   var unicos = ids.filter(function (id, i) { return id && ids.indexOf(id) === i; }), out = {}, porPeca = {};
   for (var i = 0; i < unicos.length; i += 30) {
     var q = '(' + unicos.slice(i, i + 30).map(function (id) { return "'" + id + "' in parents"; }).join(' or ') + ') and trashed = false';
-    listar_(q, 'id,name,parents,thumbnailLink,createdTime').forEach(function (f) {
-      if (!/^\d{2}(-stories)?\.(png|jpe?g)$/i.test(f.name)) return;
+    listar_(q, 'id,name,parents,mimeType,thumbnailLink,createdTime').forEach(function (f) {
+      if (!/^image\//.test(f.mimeType || '') || /^perfil\./i.test(f.name)) return;
       var k = f.parents[0], atual = porPeca[k];
       var peso = function (x) { return (/-stories/i.test(x.name) ? '1' : '0') + x.name; };
       if (!atual || peso(f) < peso(atual) || (peso(f) === peso(atual) && f.createdTime > atual.createdTime)) porPeca[k] = f;
@@ -592,18 +665,21 @@ function capasDasPecas_(ids) {
   return out;
 }
 
-// Artes da peça para publicar: 01.png, 02.png… (feed/carrossel) e 01-stories.png… (stories)
+// Artes da peça para publicar (feed/carrossel e stories), por ordem de nome. Aceita nomes livres
+// (peças colocadas à mão); stories = nome com "stories" ou formato em pé 9:16.
 function artesDaPeca_(pasta) {
-  var feed = [], stories = [], porNome = {}, it = pasta.getFiles();
-  while (it.hasNext()) {
-    var f = it.next(), n = f.getName();
-    if (!/^\d{2}(-stories)?\.(png|jpe?g)$/i.test(n) || f.isTrashed()) continue;
-    if (!porNome[n] || f.getDateCreated() > porNome[n].getDateCreated()) porNome[n] = f; // mais nova ganha
-  }
-  Object.keys(porNome).sort().forEach(function (n) {
-    (/-stories/i.test(n) ? stories : feed).push({ id: porNome[n].getId(), nome: n });
+  var fs = listar_("'" + pasta.getId() + "' in parents and trashed = false and (mimeType contains 'image/' or mimeType contains 'video/')",
+    'id,name,mimeType,createdTime,imageMediaMetadata(width,height),videoMediaMetadata(width,height)').filter(ehMidia_);
+  var porNome = {}, videos = 0;
+  fs.forEach(function (f) {
+    if (/^video\//.test(f.mimeType)) { videos++; return; }
+    if (!porNome[f.name] || f.createdTime > porNome[f.name].createdTime) porNome[f.name] = f;   // mais nova ganha
   });
-  return { feed: feed, stories: stories };
+  var feed = [], stories = [];
+  Object.keys(porNome).sort().forEach(function (n) {
+    (papel_(porNome[n]) === 'stories' ? stories : feed).push({ id: porNome[n].id, nome: n });
+  });
+  return { feed: feed.slice(0, 10), stories: stories, videos: videos };
 }
 
 // Robô: o que já venceu? Marca como PUBLICANDO para não sair duas vezes.
@@ -630,11 +706,18 @@ function devidos_() {
         return;
       }
       var artes = artesDaPeca_(info.pasta);
-      var leg = info.pasta.getFilesByName('legenda.txt');
+      var feed = (props.getProperty('FEED_MODO') || 'recortar') === 'manual' ? [] : artes.feed;
+      // Stories só saem junto com o feed quando quem aprovou ligou essa opção (ou a peça é só stories).
+      var stories = (a.comStories || !artes.feed.length) ? artes.stories : [];
+      if (!feed.length && !stories.length) {
+        atualizarAg_(a.linha, { status: 'ERRO', resultado: artes.videos
+          ? 'Peça em vídeo: o robô ainda não publica vídeos. Publique pelo Instagram.' : 'Nenhuma arte para publicar na pasta.' });
+        return;
+      }
+      var legF = acharLegenda_(listar_("'" + a.pecaId + "' in parents and trashed = false and mimeType = 'text/plain'", 'id,name'));
       atualizarAg_(a.linha, { status: 'PUBLICANDO', em: new Date() });
-      out.push({ id: a.id, titulo: a.titulo, legenda: leg.hasNext() ? leg.next().getBlob().getDataAsString('UTF-8').trim() : '',
-        feed: (props.getProperty('FEED_MODO') || 'recortar') === 'manual' ? [] : artes.feed,
-        stories: artes.stories, recorteFeed: '4:5' });
+      out.push({ id: a.id, titulo: a.titulo, legenda: legF ? DriveApp.getFileById(legF.id).getBlob().getDataAsString('UTF-8').trim() : '',
+        feed: feed, stories: stories, recorteFeed: '4:5' });
     });
     return { itens: out };
   } finally { lock.releaseLock(); }
@@ -709,6 +792,7 @@ function publicar_(b) {
   if (!a || a.status !== 'PUBLICANDO') throw new Error('Agendamento não está em publicação');
   var urls = (b.feed || []).concat(b.stories || []);
   urls.forEach(function (u) { if (String(u).indexOf(IG.MIDIA_OK) !== 0) throw new Error('URL de imagem não permitida'); });
+  if (!urls.length) throw new Error('Nada para publicar');
   var feitos = [], erros = [];
   try {
     if ((b.feed || []).length === 1) {

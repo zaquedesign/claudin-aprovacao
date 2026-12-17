@@ -1,4 +1,10 @@
 # Changelog
+## v1.7 — Stories à parte, legenda editável, peças manuais e vídeos (17/12/2026)
+- Agendamento publica só o feed; os stories saem junto apenas com a opção "Publicar os stories junto, no mesmo horário" ligada (coluna "Stories junto" na aba Agendamentos). Peça só de stories continua saindo normalmente.
+- "Editar legenda" no card: a legenda nova é gravada no legenda.txt da peça ao enviar a decisão (registro "LEGENDA EDITADA NO APP" no PUBLICAR.md).
+- Peças colocadas à mão na pasta do mês (sem PUBLICAR.md, com artes ou vídeos) aparecem em Pendentes com a etiqueta "Adicionada na pasta"; o PUBLICAR.md é criado na primeira resposta. Nomes livres: stories = nome com "stories"/"story" ou imagem em pé 9:16; legenda = legenda.txt ou o primeiro .txt da pasta.
+- Reels e stories em vídeo aparecem com capa e botão de play (toca no app até 15 MB; acima disso, prévia do Google Drive). O robô ainda não publica vídeos: marca erro com aviso para publicar pelo Instagram.
+
 ## v1.6 — Programação e preview na proporção da arte (16/12/2026)
 - O quadro do preview acompanha a proporção real da arte (1080×1350 ou 1080×1440), sem faixa preta.
 - Nova aba Programação: calendário do mês com miniatura de cada publicação (agendadas, publicadas, com erro e as que aguardam aprovação na data sugerida). Toque no dia para ver os detalhes.

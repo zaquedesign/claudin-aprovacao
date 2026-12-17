@@ -63,12 +63,12 @@ for (const it of itens) {
   const hospedados = [];
   try {
     const feed = [], stories = [];
-    for (const a of it.feed) {
-      const h = await hospedar(`tmp/${it.id}/${a.nome.replace(/\.\w+$/, '.jpg')}`, await paraJpg(a, true));
+    for (const [i, a] of it.feed.entries()) {
+      const h = await hospedar(`tmp/${it.id}/${String(i + 1).padStart(2, '0')}.jpg`, await paraJpg(a, true));
       hospedados.push(h); feed.push(h.url);
     }
-    for (const a of it.stories) {
-      const h = await hospedar(`tmp/${it.id}/${a.nome.replace(/\.\w+$/, '.jpg')}`, await paraJpg(a, false));
+    for (const [i, a] of it.stories.entries()) {
+      const h = await hospedar(`tmp/${it.id}/${String(i + 1).padStart(2, '0')}-stories.jpg`, await paraJpg(a, false));
       hospedados.push(h); stories.push(h.url);
     }
     const r = await post('publicar', { id: it.id, legenda: it.legenda, feed, stories });

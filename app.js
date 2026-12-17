@@ -183,6 +183,7 @@
     $('.card__data', el).textContent = p.agendado ? 'Publicar em ' + p.agendado.replace(/\s*\(calend[^)]*\)\s*$/i, '') : '';
     if (!p.agendado) $('.card__data', el).hidden = true;
     $('.card__titulo', el).textContent = p.titulo.replace(/^#\d+\s*/, '');
+    if (p.manual) { const t = document.createElement('span'); t.className = 'tag tag--manual'; t.textContent = 'Adicionada na pasta'; $('.card__meta', el).append(t); }
 
     const handle = p.handle || p.cliente.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
     $('.ig__avatar', el).innerHTML = `<span>${esc(iniciais(p.cliente))}</span>`;
@@ -204,7 +205,7 @@
       for (const f of formatos) {
         const b = document.createElement('button');
         b.type = 'button'; b.role = 'tab';
-        b.textContent = f === 'feed' ? (grupos.feed.length > 1 ? `Carrossel · ${grupos.feed.length}` : 'Feed') : 'Stories';
+        b.textContent = f === 'feed' ? (grupos.feed.some(i => i.video) ? 'Reels' : grupos.feed.length > 1 ? `Carrossel · ${grupos.feed.length}` : 'Feed') : 'Stories';
         b.setAttribute('aria-selected', String(f === formatos[0]));
         b.onclick = () => {
           tabs.querySelectorAll('button').forEach(x => x.setAttribute('aria-selected', String(x === b)));
@@ -218,16 +219,41 @@
 
     // Legenda (como no Instagram: 2 linhas + "mais")
     const btnMais = $('.ver-mais', el), alvo = $('.legenda__texto', el);
-    const completa = p.legenda.trim() || '(sem legenda)';
-    const linhas = completa.split('\n');
-    let curta = linhas.slice(0, 2).join('\n');
-    if (curta.length > 125) curta = curta.slice(0, 125).replace(/\s+\S*$/, '');
-    if (curta.length < completa.length) {
-      alvo.textContent = curta.trimEnd() + '… ';
-      btnMais.hidden = false;
-      alvo.after(btnMais);
-      btnMais.onclick = () => { alvo.textContent = completa; btnMais.remove(); };
-    } else alvo.textContent = completa;
+    const original = p.legenda.trim();
+    let legendaNova = null;   // null = não editada
+    const mostrarLegenda = (texto) => {
+      const completa = texto.trim() || '(sem legenda)';
+      let curta = completa.split('\n').slice(0, 2).join('\n');
+      if (curta.length > 125) curta = curta.slice(0, 125).replace(/\s+\S*$/, '');
+      if (curta.length < completa.length) {
+        alvo.textContent = curta.trimEnd() + '… ';
+        btnMais.hidden = false;
+        alvo.after(btnMais);
+        btnMais.onclick = () => { alvo.textContent = completa; btnMais.hidden = true; };
+      } else { alvo.textContent = completa; btnMais.hidden = true; }
+    };
+    mostrarLegenda(original);
+    const edicao = $('.legenda-edicao', el), areaLeg = $('textarea', edicao), conta = $('.legenda-edicao__conta', edicao);
+    const contar = () => { conta.textContent = `${areaLeg.value.length}/2200`; };
+    $('.editar-legenda', el).onclick = () => {
+      edicao.hidden = !edicao.hidden;
+      if (!edicao.hidden) { areaLeg.value = legendaNova ?? original; contar(); areaLeg.focus(); }
+    };
+    areaLeg.oninput = () => {
+      contar();
+      legendaNova = areaLeg.value.trim() === original ? null : areaLeg.value;
+      mostrarLegenda(legendaNova ?? original);
+      marcarEditada();
+      atualizar();
+    };
+    $('.legenda-edicao__desfazer', edicao).onclick = () => { areaLeg.value = original; areaLeg.oninput(); };
+    $('.legenda-edicao__ok', edicao).onclick = () => { edicao.hidden = true; };
+    const marcarEditada = () => {
+      let t = $('.tag--editada', el);
+      if (legendaNova !== null && !t) { t = document.createElement('span'); t.className = 'tag tag--editada'; t.textContent = 'Legenda editada'; $('.card__meta', el).append(t); }
+      if (legendaNova === null && t) t.remove();
+      $('.editar-legenda', el).textContent = legendaNova !== null ? 'Editar legenda (alterada)' : 'Editar legenda';
+    };
 
     // Nova versão: mostra o que foi pedido nas respostas anteriores
     if (p.anteriores?.length) {
@@ -247,20 +273,31 @@
     // Decisão
     const form = $('.decisao', el), txt = $('textarea', form), btn = $('.enviar', form), err = $('.erro', form);
     const rascunho = `aprov.rascunho.${p.id}`;
-    try { const r = JSON.parse(sessionStorage.getItem(rascunho)); if (r) { txt.value = r.t || ''; if (r.d) form.d.value = r.d; } } catch {}
+    try {
+      const r = JSON.parse(sessionStorage.getItem(rascunho));
+      if (r) { txt.value = r.t || ''; if (r.d) form.d.value = r.d; if (typeof r.l === 'string') { legendaNova = r.l; mostrarLegenda(r.l); marcarEditada(); } }
+    } catch {}
     // Agendamento (só quando aprova)
     const agenda = $('.agenda', form), liga = form.agendar, quando = form.quando, nota = $('.agenda__nota', form);
     quando.min = paraInputLocal(new Date(Date.now() + 15 * 60000).toISOString());
     quando.value = p.sugestao && new Date(p.sugestao) > new Date(Date.now() + 15 * 60000) ? paraInputLocal(p.sugestao) : '';
     const temFeed = p.imagens.some(i => i.papel !== 'stories'), temStories = p.imagens.some(i => i.papel === 'stories');
-    const notaBase = [temFeed ? 'Feed' + (p.imagens.filter(i => i.papel !== 'stories').length > 1 ? ' (carrossel)' : '') + ' com a legenda' : '',
-      temStories ? 'stories' : ''].filter(Boolean).join(' + ') + ' no mesmo horário.';
+    const temVideo = p.imagens.some(i => i.video);
+    const boxStories = $('.agenda__stories', form), comStories = form.comStories;
+    boxStories.hidden = !(temFeed && temStories);
+    const notaBase = () => {
+      const feedTxt = temFeed ? 'Feed' + (p.imagens.filter(i => i.papel !== 'stories').length > 1 ? ' (carrossel)' : '') + ' com a legenda' : '';
+      if (!temFeed) return 'Os stories são publicados no horário escolhido.';
+      if (!temStories) return feedTxt + '.';
+      return comStories.checked ? feedTxt + ' + stories no mesmo horário.' : feedTxt + '. Os stories não saem junto: publique-os à parte, ou ligue a opção acima.';
+    };
     liga.onchange = () => { quando.disabled = !liga.checked; atualizar(); };
 
     const atualizar = () => {
       const d = form.d.value;
       agenda.hidden = d !== 'APROVADO';
-      nota.textContent = notaBase + (temFeed && el.querySelector('.slide--alto') ? ' No feed, o Instagram só aceita até 4:5: as faixas escuras na arte saem cortadas.' : '');
+      nota.textContent = notaBase() + (temFeed && el.querySelector('.slide--alto') ? ' No feed, o Instagram só aceita até 4:5: as faixas escuras na arte saem cortadas.' : '')
+        + (temVideo ? ' Vídeos ainda não são publicados pelo robô: publique-os pelo Instagram.' : '');
       el.classList.toggle('recorte', d === 'APROVADO' && liga.checked);
       const exige = d && d !== 'APROVADO';
       $('.consid__rotulo', form).innerHTML = exige
@@ -273,7 +310,7 @@
       btn.dataset.d = d || '';
       btn.textContent = !d ? 'Escolha uma opção' : semData ? 'Escolha a data da publicação'
         : (ok ? (d === 'APROVADO' && liga.checked ? 'Aprovar e agendar' : `Enviar: ${ROTULO[d]}`) : 'Escreva as considerações');
-      sessionStorage.setItem(rascunho, JSON.stringify({ d, t: txt.value }));
+      sessionStorage.setItem(rascunho, JSON.stringify({ d, t: txt.value, l: legendaNova }));
     };
     form.addEventListener('change', atualizar);
     txt.addEventListener('input', atualizar);
@@ -287,7 +324,10 @@
       btn.disabled = true; btn.textContent = 'Enviando…'; err.textContent = '';
       try {
         const publicarEm = d === 'APROVADO' && liga.checked && quando.value ? new Date(quando.value).toISOString() : '';
-        await apiPost({ action: 'responder', pecaId: p.id, decisao: d, consideracoes: txt.value.trim(), aprovador: demo ? 'Isaac' : cfg.nome, publicarEm });
+        const corpo = { action: 'responder', pecaId: p.id, decisao: d, consideracoes: txt.value.trim(), aprovador: demo ? 'Isaac' : cfg.nome, publicarEm,
+          comStories: !!(publicarEm && comStories.checked) };
+        if (legendaNova !== null) corpo.legenda = legendaNova.trim();
+        await apiPost(corpo);
         estado.agendamentos = null;
         sessionStorage.removeItem(rascunho);
         estado.historico = null;
@@ -314,9 +354,16 @@
     const esq = $('.seta--esq', card), dir = $('.seta--dir', card);
     trilho.innerHTML = ''; pontos.innerHTML = '';
     trilho.style.removeProperty('--ar');
+    if (formato !== 'stories' && imgs[0]?.w && imgs[0]?.h) trilho.style.setProperty('--ar', `${imgs[0].w} / ${imgs[0].h}`);
     imgs.forEach((im, i) => {
       const s = document.createElement('div');
       s.className = 'slide' + (formato === 'stories' ? ' slide--stories' : '');
+      if (im.video) {
+        montarVideo(s, im);
+        trilho.append(s);
+        if (imgs.length > 1) pontos.append(document.createElement('i'));
+        return;
+      }
       const img = document.createElement('img');
       img.loading = i === 0 ? 'eager' : 'lazy';
       img.decoding = 'async';
@@ -346,6 +393,36 @@
     dir.onclick = () => trilho.scrollBy({ left: trilho.clientWidth, behavior: 'smooth' });
     trilho.scrollLeft = 0;
     marcar();
+  }
+
+  // Vídeo (reels ou stories): capa com botão de play; toca aqui mesmo (até 15 MB) ou pela prévia do Drive.
+  function montarVideo(s, im) {
+    s.classList.add('slide--video');
+    const capa = document.createElement('img');
+    capa.alt = 'Capa do vídeo'; capa.decoding = 'async';
+    if (im.url) capa.src = im.url;
+    const play = document.createElement('button');
+    play.type = 'button'; play.className = 'play'; play.setAttribute('aria-label', 'Tocar o vídeo'); play.textContent = '▶';
+    play.onclick = async () => {
+      play.disabled = true; play.textContent = '…';
+      if (!demo && im.tamanho && im.tamanho <= 15 * 1024 * 1024) {
+        try {
+          const d = await api('video', { id: im.id });
+          const blob = await (await fetch(`data:${d.mime};base64,${d.base64}`)).blob();
+          const v = document.createElement('video');
+          v.controls = true; v.autoplay = true; v.playsInline = true; v.src = URL.createObjectURL(blob);
+          s.replaceChildren(v);
+          return;
+        } catch { /* cai na prévia do Drive */ }
+      }
+      const f = document.createElement('iframe');
+      f.src = `https://drive.google.com/file/d/${encodeURIComponent(im.id)}/preview`;
+      f.allow = 'autoplay; fullscreen'; f.title = 'Vídeo';
+      const aviso = document.createElement('span'); aviso.className = 'video-aviso';
+      aviso.textContent = 'Prévia do Google Drive (precisa estar logado numa conta com acesso à pasta).';
+      s.replaceChildren(f, aviso);
+    };
+    s.append(capa, play);
   }
 
   function carregarImagem(img, im) {
@@ -638,7 +715,10 @@
         imagens: [1, 2, 3, 4, 5].map(i => ({ id: 'c' + i, papel: 'feed', url: arte(`Card ${i}`, ['#2F5D50', '#3B4C7A', '#7A3B5E', '#8C6B1F', '#1F5E7A'][i - 1], '#111') })) },
       { id: 'd3', pasta: '2026-12-21_feed_natal', cliente: 'Outro Cliente', tipo: 'feed', titulo: '#3 O Natal começa quando a gente serve', agendado: '21/12/2026 (seg), 19h', anteriores: [{ quando: '15/12/2026 12:29', aprovador: 'Isaac', decisao: 'ALTERAÇÕES SOLICITADAS', consideracoes: 'Deixar a frase maior e trocar a foto.' }],
         legenda: 'Servir é o jeito mais bonito de esperar. Feliz Natal! 🎄', atencao: [],
-        imagens: [{ id: 'e', papel: 'feed', url: arte('Servir', '#B23A3A', '#3A1010') }, { id: 'f', papel: 'stories', url: arte('Servir', '#B23A3A', '#3A1010', 1080, 1920) }] }
+        imagens: [{ id: 'e', papel: 'feed', url: arte('Servir', '#B23A3A', '#3A1010') }, { id: 'f', papel: 'stories', url: arte('Servir', '#B23A3A', '#3A1010', 1080, 1920) }] },
+      { id: 'd4', pasta: '2026-12-23_reels_bastidores', cliente: 'Cliente Exemplo', tipo: 'reels', titulo: 'bastidores', manual: true, agendado: '',
+        legenda: 'Vídeo colocado direto na pasta.', atencao: [],
+        imagens: [{ id: 'v1', papel: 'feed', video: true, w: 1080, h: 1920, tamanho: 99e6, url: arte('Reels', '#3B4C7A', '#111', 1080, 1920) }] }
     ];
     const hist = [], ags = [];
     const espera = (ms) => new Promise(r => setTimeout(r, ms));
