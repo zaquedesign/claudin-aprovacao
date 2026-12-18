@@ -83,7 +83,35 @@
 
   // Modos: login · codigo (primeiro acesso / esqueci: pede o código) · redefinir (código + senha nova)
   //        nova (senha provisória: criar a sua) · alterar (pelo menu, já logado)
+  // Olhinho para mostrar/ocultar a senha enquanto digita.
+  const OLHO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+  const OLHO_FECHADO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6A17.4 17.4 0 0 0 2 12s3.6 7 10 7a10 10 0 0 0 4.4-1M9.9 9.9a3 3 0 0 0 4.2 4.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  function ligarOlhos() {
+    document.querySelectorAll('#form-login input[type=password]').forEach(inp => {
+      if (inp.parentElement.classList.contains('senha-campo')) return;
+      const box = document.createElement('span'); box.className = 'senha-campo';
+      inp.before(box); box.append(inp);
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'olho'; b.innerHTML = OLHO; b.setAttribute('aria-label', 'Mostrar senha');
+      b.onclick = () => {
+        const ver = inp.type === 'password';
+        inp.type = ver ? 'text' : 'password';
+        b.innerHTML = ver ? OLHO_FECHADO : OLHO;
+        b.setAttribute('aria-label', ver ? 'Ocultar senha' : 'Mostrar senha');
+        inp.focus();
+      };
+      box.append(b);
+    });
+  }
+  function ocultarSenhas() {
+    document.querySelectorAll('#form-login .senha-campo').forEach(box => {
+      const inp = box.querySelector('input'), b = box.querySelector('.olho');
+      inp.type = 'password'; b.innerHTML = OLHO; b.setAttribute('aria-label', 'Mostrar senha');
+    });
+  }
+
   function abrirSetup(aviso = '', modo = 'login', extra = {}) {
+    ligarOlhos(); ocultarSenhas();
     $('#tela-app').hidden = true; $('#tela-clientes').hidden = true;
     $('#tela-setup').hidden = false;
     $('#setup-erro').textContent = aviso;

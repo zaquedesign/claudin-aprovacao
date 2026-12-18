@@ -398,6 +398,15 @@ body.sem-rolagem { overflow: hidden; }
 /* v1.9.1: senhas */
 .setup__titulo { margin: 0; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 10%, var(--surface)); font-size: 14px; }
 .setup__step input[inputmode=numeric] { width: 100%; font: inherit; font-size: 22px; letter-spacing: .3em; text-align: center; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: inherit; margin-top: 6px; }
-#passo-nova label + input, #passo-nova input + label { display: block; margin-top: 8px; }
+#passo-nova label { display: block; margin-top: 8px; }
 .setup__dica { font-size: 12.5px; margin: 6px 0 0; }
 .setup__link { justify-self: center; font-size: 14px; }
+
+/* olhinho da senha */
+.senha-campo { position: relative; display: block; }
+.senha-campo input { padding-right: 48px !important; width: 100%; }
+.setup__step .senha-campo input[type=text] { font: inherit; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: inherit; margin-top: 6px; }
+.olho { position: absolute; right: 4px; top: calc(50% + 3px); transform: translateY(-50%); width: 40px; height: 40px; border: 0; background: none;
+  color: var(--muted); display: grid; place-items: center; cursor: pointer; border-radius: 10px; }
+.olho:hover { color: var(--ink); }
+.olho svg { width: 20px; height: 20px; }
