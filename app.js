@@ -81,39 +81,88 @@
     abrirApp();
   }
 
-  function abrirSetup(aviso = '') {
+  // Modos: login · codigo (primeiro acesso / esqueci: pede o código) · redefinir (código + senha nova)
+  //        nova (senha provisória: criar a sua) · alterar (pelo menu, já logado)
+  function abrirSetup(aviso = '', modo = 'login', extra = {}) {
     $('#tela-app').hidden = true; $('#tela-clientes').hidden = true;
     $('#tela-setup').hidden = false;
     $('#setup-erro').textContent = aviso;
     const box = $('#escolha-nome'), senha = $('#campo-senha'), form = $('#form-login');
+    const codigo = $('#campo-codigo'), nova = $('#campo-nova'), nova2 = $('#campo-nova2'), btn = $('#btn-entrar');
+    let escolhido = extra.nome || (PADRAO_NOMES.includes(cfg.nome) ? cfg.nome : '');
+    const TIT = { codigo: 'Primeiro acesso ou esqueci a senha. Vamos mandar um código para o seu e-mail.',
+      redefinir: 'Digite o código e crie a sua senha.', nova: `Olá, ${escolhido}! Essa é uma senha provisória: crie a sua agora.`,
+      alterar: `Alterar a senha de ${escolhido}.` };
+    $('#setup-titulo').hidden = !TIT[modo]; $('#setup-titulo').textContent = TIT[modo] || '';
+    $('#passo-nome').hidden = modo === 'nova' || modo === 'alterar';
+    $('#passo-senha').hidden = !(modo === 'login' || modo === 'alterar');
+    $('#rotulo-senha').textContent = modo === 'alterar' ? 'Senha atual' : 'Senha';
+    $('#passo-codigo').hidden = modo !== 'redefinir';
+    $('#passo-nova').hidden = !['redefinir', 'nova', 'alterar'].includes(modo);
+    $('#btn-esqueci').hidden = modo !== 'login';
+    $('#btn-voltar-login').hidden = modo === 'login' || modo === 'nova';
+    $('#btn-voltar-login').textContent = modo === 'alterar' ? 'Cancelar' : 'Voltar';
+    $('#btn-demo').hidden = modo !== 'login';
+    if (extra.dica) $('#dica-codigo').textContent = extra.dica;
+    const ROT = { login: 'Entrar', codigo: 'Enviar código', redefinir: 'Criar senha e entrar', nova: 'Salvar senha e entrar', alterar: 'Salvar senha nova' };
+    [senha, codigo, nova, nova2].forEach(x => { x.value = ''; });
+    const validar = () => {
+      $('#campo-usuario').value = escolhido;
+      const okNova = nova.value.length >= 8 && nova.value === nova2.value;
+      btn.disabled = !({ login: escolhido && senha.value, codigo: escolhido, redefinir: escolhido && codigo.value.trim().length === 6 && okNova,
+        nova: okNova, alterar: senha.value && okNova })[modo];
+      btn.textContent = ROT[modo];
+      if (nova.value && nova2.value && nova.value !== nova2.value) $('#setup-erro').textContent = 'As duas senhas novas não são iguais.';
+      else if ($('#setup-erro').textContent === 'As duas senhas novas não são iguais.') $('#setup-erro').textContent = '';
+    };
     box.innerHTML = '';
-    let escolhido = PADRAO_NOMES.includes(cfg.nome) ? cfg.nome : '';
-    const validar = () => { $('#btn-entrar').disabled = !(escolhido && senha.value); $('#campo-usuario').value = escolhido; };
     for (const n of PADRAO_NOMES) {
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = n; b.setAttribute('aria-pressed', String(n === escolhido));
       b.onclick = () => {
         escolhido = n;
         box.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-        validar(); senha.focus();
+        validar(); if (modo === 'login') senha.focus();
       };
       box.append(b);
     }
-    senha.value = ''; senha.oninput = validar;
+    [senha, codigo, nova, nova2].forEach(x => { x.oninput = validar; });
     validar();
+    $('#btn-esqueci').onclick = () => abrirSetup('', 'codigo', { nome: escolhido });
+    $('#btn-voltar-login').onclick = () => (modo === 'alterar' ? abrirApp() : abrirSetup('', 'login', { nome: escolhido }));
+    const entrou = (r) => {
+      if (r.trocarSenha) {   // senha provisória: a sessão só fica salva depois que a pessoa cria a própria senha
+        cfg = { ...cfg, api: cfg.api || API_PADRAO, token: r.token, nome: r.nome };
+        abrirSetup('', 'nova', { nome: r.nome, atual: extra.digitada }); return;
+      }
+      salvarCfg({ api: cfg.api || API_PADRAO, token: r.token, nome: r.nome, cliente: cfg.cliente || '' });
+      [senha, codigo, nova, nova2].forEach(x => { x.value = ''; });
+      abrirApp();
+    };
     form.onsubmit = async (ev) => {
       ev.preventDefault();
-      if ($('#btn-entrar').disabled) return;
-      $('#btn-entrar').disabled = true; $('#btn-entrar').textContent = 'Entrando…'; $('#setup-erro').textContent = '';
+      if (btn.disabled) return;
+      btn.disabled = true; btn.textContent = 'Aguarde…'; $('#setup-erro').textContent = '';
+      cfg = { ...cfg, api: cfg.api || API_PADRAO };
       try {
-        const base = { api: cfg.api || API_PADRAO };
-        cfg = { ...cfg, ...base };
-        const r = await apiPost({ action: 'login', nome: escolhido, senha: senha.value });
-        salvarCfg({ api: base.api, token: r.token, nome: r.nome, cliente: cfg.cliente || '' });
-        senha.value = '';
-        abrirApp();
-      } catch (e) { $('#setup-erro').textContent = e.message; }
-      finally { $('#btn-entrar').textContent = 'Entrar'; validar(); }
+        if (modo === 'login') {
+          const digitada = senha.value;
+          const r = await apiPost({ action: 'login', nome: escolhido, senha: digitada });
+          extra.digitada = digitada;
+          entrou(r);
+        } else if (modo === 'codigo') {
+          const r = await apiPost({ action: 'pedir-codigo', nome: escolhido });
+          abrirSetup('', 'redefinir', { nome: escolhido, dica: `Enviamos para ${r.enviadoPara}. Vale por 15 minutos.` });
+        } else if (modo === 'redefinir') {
+          entrou(await apiPost({ action: 'redefinir-senha', nome: escolhido, codigo: codigo.value.trim(), novaSenha: nova.value }));
+        } else if (modo === 'nova') {
+          entrou(await apiPost({ action: 'trocar-senha', senhaAtual: extra.atual, novaSenha: nova.value }));
+          toast('Senha criada ✓');
+        } else if (modo === 'alterar') {
+          entrou(await apiPost({ action: 'trocar-senha', senhaAtual: senha.value, novaSenha: nova.value }));
+          toast('Senha alterada ✓');
+        }
+      } catch (e) { $('#setup-erro').textContent = e.message; btn.textContent = ROT[modo]; validar(); }
     };
     $('#btn-demo').onclick = () => { location.search = '?demo'; };
   }
@@ -831,6 +880,7 @@
   document.addEventListener('click', (e) => { if (!menu.contains(e.target)) menu.hidden = true; });
   $('#menu-notif').onclick = () => { menu.hidden = true; ativarNotificacoes(); };
   $('#menu-cliente').onclick = () => { menu.hidden = true; abrirClientes(); };
+  $('#menu-senha').onclick = () => { menu.hidden = true; if (demo) return toast('Na demonstração não há senha'); abrirSetup('', 'alterar', { nome: cfg.nome }); };
   $('#menu-trocar').onclick = () => { menu.hidden = true; if (demo) return; salvarCfg({ api: cfg.api, cliente: cfg.cliente }); abrirSetup(); };
   $('#menu-sair').onclick = () => { menu.hidden = true; sair(); };
   $('#btn-notif').onclick = ativarNotificacoes;

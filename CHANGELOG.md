@@ -1,4 +1,10 @@
 # Changelog
+## v1.9.1 — Senhas: provisória, alterar e esqueci a senha (18/12/2026)
+- Senha digitada à mão nas Propriedades do script (SENHA_ZAQUE, SENHA_ANDRE) vale como provisória: no primeiro login o app pede uma senha nova (8+ caracteres, letras e números), que passa a ser guardada criptografada.
+- Menu > "Alterar senha".
+- "Primeiro acesso ou esqueci a senha": código de 6 dígitos enviado para o e-mail das propriedades EMAIL_ZAQUE / EMAIL_ANDRE (vale 15 min; 3 pedidos e 5 tentativas a cada 15 min). Precisa rodar autorizarEmail() uma vez no editor.
+- O app sempre começa pelo login.
+
 ## v1.9 — Login e escolha do cliente (18/12/2026)
 - Tela de login: Zaquê ou André, cada um com a própria senha (propriedades SENHA_ZAQUE e SENHA_ANDRE no Apps Script). A sessão vale 90 dias; trocar a senha derruba as sessões antigas. 5 senhas erradas seguidas bloqueiam por 15 minutos.
 - Depois do login aparece a tela "Clientes", com nome e foto de perfil (perfil.png da pasta do cliente no Drive) e quantas peças aguardam. O app mostra só o conteúdo do cliente escolhido (Pendentes, Respondidas e Programação). Tocar no nome do cliente no topo volta para a escolha.

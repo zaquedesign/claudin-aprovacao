@@ -25,16 +25,31 @@
     <h1>Aprovações</h1>
     <p class="muted">Aqui você aprova as publicações dos clientes antes de irem para as redes.</p>
     <form id="form-login" class="setup__form">
-      <fieldset class="setup__step">
+      <p class="setup__titulo" id="setup-titulo" hidden></p>
+      <fieldset class="setup__step" id="passo-nome">
         <legend>Quem é você?</legend>
         <div class="escolha-nome" id="escolha-nome"></div>
       </fieldset>
-      <div class="setup__step">
-        <label for="campo-senha">Senha</label>
-        <input id="campo-senha" name="password" type="password" autocomplete="current-password" required>
-      </div>
       <input type="text" name="username" id="campo-usuario" autocomplete="username" hidden>
+      <div class="setup__step" id="passo-senha">
+        <label for="campo-senha" id="rotulo-senha">Senha</label>
+        <input id="campo-senha" name="password" type="password" autocomplete="current-password">
+      </div>
+      <div class="setup__step" id="passo-codigo" hidden>
+        <label for="campo-codigo">Código que chegou no seu e-mail</label>
+        <input id="campo-codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+        <p class="muted setup__dica" id="dica-codigo"></p>
+      </div>
+      <div class="setup__step" id="passo-nova" hidden>
+        <label for="campo-nova">Senha nova</label>
+        <input id="campo-nova" type="password" autocomplete="new-password">
+        <label for="campo-nova2">Repita a senha nova</label>
+        <input id="campo-nova2" type="password" autocomplete="new-password">
+        <p class="muted setup__dica">Pelo menos 8 caracteres, com letras e números.</p>
+      </div>
       <button class="btn btn--primary btn--block" id="btn-entrar" disabled>Entrar</button>
+      <button type="button" class="link setup__link" id="btn-esqueci">Primeiro acesso ou esqueci a senha</button>
+      <button type="button" class="link setup__link" id="btn-voltar-login" hidden>Voltar</button>
     </form>
     <button class="btn btn--ghost btn--block" id="btn-demo">Ver demonstração</button>
     <p id="setup-erro" class="erro" role="alert"></p>
@@ -92,6 +107,7 @@
     <p class="menu__quem" id="menu-quem"></p>
     <button role="menuitem" id="menu-notif">Ativar notificações</button>
     <button role="menuitem" id="menu-cliente">Trocar cliente</button>
+    <button role="menuitem" id="menu-senha">Alterar senha</button>
     <button role="menuitem" id="menu-trocar">Trocar de pessoa</button>
     <button role="menuitem" id="menu-sair" class="perigo">Sair deste aparelho</button>
   </div>

@@ -55,7 +55,10 @@ function doPost(e) {
   return responder_(function () {
     var body = JSON.parse(e.postData.contents || '{}');
     if (body.action === 'login') return login_(body);
+    if (body.action === 'pedir-codigo') return pedirCodigo_(body);
+    if (body.action === 'redefinir-senha') return redefinirSenha_(body);
     var sessao = checarToken_(body.token);
+    if (body.action === 'trocar-senha') return trocarSenha_(body, sessao);
     if (sessao && body.aprovador !== undefined) body.aprovador = sessao.nome;   // quem entrou com senha responde com o próprio nome
     switch (body.action) {
       case 'responder': return registrarResposta_(body);
@@ -96,27 +99,100 @@ function chaveSenha_(nome) {
 function hmac_(texto, segredo) {
   return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(texto, segredo)).replace(/=+$/, '');
 }
-function login_(b) {
-  var nome = CONFIG.USUARIOS.filter(function (u) { return u === b.nome; })[0];
-  if (!nome) throw new Error('Usuário desconhecido');
-  var cache = CacheService.getScriptCache(), kErr = 'login-erros-' + chaveSenha_(nome);
-  var erros = Number(cache.get(kErr) || 0);
-  if (erros >= 5) throw new Error('Muitas tentativas erradas. Espere 15 minutos.');
-  var props = PropertiesService.getScriptProperties();
-  var senha = props.getProperty(chaveSenha_(nome));
-  if (!senha) throw new Error('A senha de ' + nome + ' ainda não foi cadastrada (propriedade ' + chaveSenha_(nome) + ').');
-  Utilities.sleep(400);
-  if (String(b.senha || '') !== senha) {
-    cache.put(kErr, String(erros + 1), 900);
-    throw new Error('Senha incorreta');
+// Senha guardada como "h:<sal>:<hash>". Uma senha digitada à mão nas Propriedades (texto puro) vale como
+// senha PROVISÓRIA: entra, mas o app pede uma senha nova na hora.
+function hashSenha_(senha, sal) {
+  var v = sal + '|' + senha;
+  for (var i = 0; i < 1000; i++) {
+    v = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, v, Utilities.Charset.UTF_8));
   }
-  cache.remove(kErr);
+  return v;
+}
+function conferirSenha_(guardada, digitada) {
+  var m = String(guardada || '').match(/^h:([^:]+):(.+)$/);
+  if (m) return hashSenha_(String(digitada || ''), m[1]) === m[2];
+  return !!guardada && String(digitada || '') === guardada;
+}
+function gravarSenha_(nome, nova) {
+  nova = String(nova || '');
+  if (nova.length < 8) throw new Error('A senha nova precisa ter pelo menos 8 caracteres.');
+  if (!/[A-Za-z]/.test(nova) || !/\d/.test(nova)) throw new Error('Use letras e números na senha nova.');
+  var sal = Utilities.getUuid().replace(/-/g, '').slice(0, 16);
+  PropertiesService.getScriptProperties().setProperty(chaveSenha_(nome), 'h:' + sal + ':' + hashSenha_(nova, sal));
+}
+function usuario_(nome) {
+  var u = CONFIG.USUARIOS.filter(function (x) { return x === nome; })[0];
+  if (!u) throw new Error('Usuário desconhecido');
+  return u;
+}
+function limite_(chave, max, msg) {
+  var cache = CacheService.getScriptCache(), n = Number(cache.get(chave) || 0);
+  if (n >= max) throw new Error(msg);
+  return function () { cache.put(chave, String(n + 1), 900); };
+}
+function abrirSessao_(nome) {
+  var props = PropertiesService.getScriptProperties();
   var validade = Date.now() + 90 * 24 * 3600 * 1000;
   var corpo = Utilities.base64EncodeWebSafe(JSON.stringify({ n: nome, v: validade }), Utilities.Charset.UTF_8).replace(/=+$/, '');
   // A assinatura muda se a senha mudar: trocar a senha derruba as sessões antigas.
-  var assinatura = hmac_(corpo, props.getProperty('TOKEN') + '|' + senha);
+  var assinatura = hmac_(corpo, props.getProperty('TOKEN') + '|' + props.getProperty(chaveSenha_(nome)));
   return { token: 's.' + corpo + '.' + assinatura, nome: nome, validade: new Date(validade).toISOString() };
 }
+function login_(b) {
+  var nome = usuario_(b.nome);
+  var errou = limite_('login-erros-' + chaveSenha_(nome), 5, 'Muitas tentativas erradas. Espere 15 minutos ou use "Esqueci a senha".');
+  var senha = PropertiesService.getScriptProperties().getProperty(chaveSenha_(nome));
+  if (!senha) throw new Error('A senha de ' + nome + ' ainda não foi cadastrada. Use "Primeiro acesso / esqueci a senha".');
+  Utilities.sleep(400);
+  if (!conferirSenha_(senha, b.senha)) { errou(); throw new Error('Senha incorreta'); }
+  CacheService.getScriptCache().remove('login-erros-' + chaveSenha_(nome));
+  var out = abrirSessao_(nome);
+  out.trocarSenha = !/^h:/.test(senha);   // senha provisória: pedir uma nova
+  return out;
+}
+// Alterar senha (já logado): confere a atual e grava a nova.
+function trocarSenha_(b, sessao) {
+  var nome = sessao ? sessao.nome : usuario_(b.nome);
+  var errou = limite_('login-erros-' + chaveSenha_(nome), 5, 'Muitas tentativas erradas. Espere 15 minutos.');
+  if (!conferirSenha_(PropertiesService.getScriptProperties().getProperty(chaveSenha_(nome)), b.senhaAtual)) {
+    errou(); throw new Error('A senha atual está incorreta');
+  }
+  if (b.novaSenha === b.senhaAtual) throw new Error('A senha nova precisa ser diferente da atual.');
+  gravarSenha_(nome, b.novaSenha);
+  return abrirSessao_(nome);
+}
+// Esqueci a senha / primeiro acesso: código de 6 dígitos para o e-mail da propriedade EMAIL_<NOME>.
+function pedirCodigo_(b) {
+  var nome = usuario_(b.nome), kE = chaveSenha_(nome).replace(/^SENHA_/, 'EMAIL_');
+  var conta = limite_('codigo-pedidos-' + kE, 3, 'Já mandamos códigos demais. Espere 15 minutos.');
+  var email = PropertiesService.getScriptProperties().getProperty(kE);
+  if (!email) throw new Error('Não há e-mail cadastrado para ' + nome + ' (propriedade ' + kE + '). Peça ao Zaquê.');
+  conta();
+  var codigo = String(Math.floor(100000 + Math.random() * 900000));
+  var cache = CacheService.getScriptCache();
+  cache.put('codigo-' + kE, hashSenha_(codigo, kE), 900);
+  cache.remove('codigo-erros-' + kE);
+  MailApp.sendEmail({ to: email, subject: 'Código para criar uma nova senha · Aprovações Claudin',
+    body: 'Olá, ' + nome + '!\n\nSeu código é: ' + codigo + '\n\nEle vale por 15 minutos. Digite no app de aprovações para criar a nova senha.\n' +
+      'Se não foi você que pediu, ignore este e-mail: sua senha continua a mesma.' });
+  var p = email.split('@');
+  return { enviadoPara: p[0].slice(0, 2) + '•••@' + p[1] };
+}
+function redefinirSenha_(b) {
+  var nome = usuario_(b.nome), kE = chaveSenha_(nome).replace(/^SENHA_/, 'EMAIL_');
+  var cache = CacheService.getScriptCache(), certo = cache.get('codigo-' + kE);
+  var errou = limite_('codigo-erros-' + kE, 5, 'Código errado muitas vezes. Peça um código novo.');
+  if (!certo) throw new Error('O código expirou. Peça um novo.');
+  if (hashSenha_(String(b.codigo || '').trim(), kE) !== certo) { errou(); throw new Error('Código incorreto'); }
+  gravarSenha_(nome, b.novaSenha);
+  cache.remove('codigo-' + kE); cache.remove('login-erros-' + chaveSenha_(nome));
+  return abrirSessao_(nome);
+}
+// Rode uma vez no editor para autorizar o envio de e-mail (código de recuperação).
+function autorizarEmail() {
+  Logger.log('E-mails restantes hoje: ' + MailApp.getRemainingDailyQuota());
+}
+
 function lerSessao_(t, certo) {
   var m = String(t || '').match(/^s\.([\w-]+)\.([\w-]+)$/);
   if (!m) return null;
