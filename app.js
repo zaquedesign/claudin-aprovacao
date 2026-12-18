@@ -73,8 +73,12 @@
       salvarCfg({ ...doHash, nome: doHash.nome || cfg.nome || '' });
       history.replaceState(null, '', location.pathname + location.search);
     }
-    if (demo || (cfg.api && cfg.token && cfg.nome)) abrirApp();
-    else abrirSetup();
+    // Sempre começa pelo login: só uma sessão aberta com senha (token "s.…") entra direto.
+    if (!demo && !String(cfg.token || '').startsWith('s.')) {
+      salvarCfg({ api: cfg.api || API_PADRAO, cliente: cfg.cliente || '' });
+      abrirSetup(); return;
+    }
+    abrirApp();
   }
 
   function abrirSetup(aviso = '') {
