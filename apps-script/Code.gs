@@ -13,7 +13,9 @@ var CONFIG = {
   HUB_IA_ID: '1ZfTSQm0NBnzvz7Uut4eVmOH74xVEFYvh', // pasta "HUB IA"
   PASTA_CLIENTES: 'CLIENTES',
   IGNORAR: ['REMAKE', '_CALENDARIO', 'APROVACOES', '_APROVACOES'],
-  APROVADORES: ['Isaac', 'André'],
+  APROVADORES: ['Isaac', 'André', 'Zaquê'],
+  // Login no app: cada pessoa tem a senha na propriedade SENHA_<NOME> (ex.: SENHA_ZAQUE, SENHA_ANDRE).
+  USUARIOS: ['Zaquê', 'André'],
   PLANILHA_NOME: 'Aprovações (app)',
   CACHE_SEG: 900,
   FUSO: 'America/Sao_Paulo',
@@ -52,7 +54,9 @@ function doGet(e) {
 function doPost(e) {
   return responder_(function () {
     var body = JSON.parse(e.postData.contents || '{}');
-    checarToken_(body.token);
+    if (body.action === 'login') return login_(body);
+    var sessao = checarToken_(body.token);
+    if (sessao && body.aprovador !== undefined) body.aprovador = sessao.nome;   // quem entrou com senha responde com o próprio nome
     switch (body.action) {
       case 'responder': return registrarResposta_(body);
       case 'inscrever': return salvarInscricaoPush_(body);
@@ -75,10 +79,55 @@ function responder_(fn) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+// Aceita o TOKEN mestre (robôs e links antigos) ou uma sessão aberta com senha (devolve { nome }).
 function checarToken_(t) {
   var certo = PropertiesService.getScriptProperties().getProperty('TOKEN');
   if (!certo) throw new Error('Backend não configurado: rode configurar()');
-  if (t !== certo) throw new Error('Acesso negado');
+  if (t === certo) return null;
+  var s = lerSessao_(t, certo);
+  if (!s) throw new Error('Acesso negado');
+  return s;
+}
+
+// ---------- Login ----------
+function chaveSenha_(nome) {
+  return 'SENHA_' + String(nome).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+function hmac_(texto, segredo) {
+  return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(texto, segredo)).replace(/=+$/, '');
+}
+function login_(b) {
+  var nome = CONFIG.USUARIOS.filter(function (u) { return u === b.nome; })[0];
+  if (!nome) throw new Error('Usuário desconhecido');
+  var cache = CacheService.getScriptCache(), kErr = 'login-erros-' + chaveSenha_(nome);
+  var erros = Number(cache.get(kErr) || 0);
+  if (erros >= 5) throw new Error('Muitas tentativas erradas. Espere 15 minutos.');
+  var props = PropertiesService.getScriptProperties();
+  var senha = props.getProperty(chaveSenha_(nome));
+  if (!senha) throw new Error('A senha de ' + nome + ' ainda não foi cadastrada (propriedade ' + chaveSenha_(nome) + ').');
+  Utilities.sleep(400);
+  if (String(b.senha || '') !== senha) {
+    cache.put(kErr, String(erros + 1), 900);
+    throw new Error('Senha incorreta');
+  }
+  cache.remove(kErr);
+  var validade = Date.now() + 90 * 24 * 3600 * 1000;
+  var corpo = Utilities.base64EncodeWebSafe(JSON.stringify({ n: nome, v: validade }), Utilities.Charset.UTF_8).replace(/=+$/, '');
+  // A assinatura muda se a senha mudar: trocar a senha derruba as sessões antigas.
+  var assinatura = hmac_(corpo, props.getProperty('TOKEN') + '|' + senha);
+  return { token: 's.' + corpo + '.' + assinatura, nome: nome, validade: new Date(validade).toISOString() };
+}
+function lerSessao_(t, certo) {
+  var m = String(t || '').match(/^s\.([\w-]+)\.([\w-]+)$/);
+  if (!m) return null;
+  try {
+    var pad = m[1] + '==='.slice((m[1].length + 3) % 4);
+    var d = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(pad)).getDataAsString('UTF-8'));
+    if (CONFIG.USUARIOS.indexOf(d.n) < 0 || Date.now() > d.v) return null;
+    var senha = PropertiesService.getScriptProperties().getProperty(chaveSenha_(d.n));
+    if (!senha || hmac_(m[1], certo + '|' + senha) !== m[2]) return null;
+    return { nome: d.n };
+  } catch (e) { return null; }
 }
 
 // ---------- Leitura ----------
@@ -89,7 +138,7 @@ function pastaClientes_() {
 }
 
 // Sobe este número quando mudar os campos das peças (invalida o cache antigo).
-var FORMATO_CACHE = 6;
+var FORMATO_CACHE = 7;
 
 function listarPendentes_(forcar) {
   if (!forcar) {
@@ -164,7 +213,9 @@ function coletar_() {
       cliente, perfis[cliente] || null, raizDoMes[x.pasta.parents[0]], !!x.manual);
   });
   pecas.sort(function (a, b) { return a.pasta < b.pasta ? -1 : 1; });
-  return { count: pecas.length, pecas: pecas, geradoEm: new Date().toISOString() };
+  var listaClientes = clientes.map(function (c) { return { nome: c.name, perfil: perfis[c.name] || null }; })
+    .sort(function (a, b) { return a.nome.localeCompare(b.nome); });
+  return { count: pecas.length, pecas: pecas, clientes: listaClientes, geradoEm: new Date().toISOString() };
 }
 
 // Monta o objeto da peça como o app espera (usado em Pendentes e ao reabrir uma peça).

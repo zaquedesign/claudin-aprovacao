@@ -24,28 +24,46 @@
     <img src="icons/icon-192.png" alt="" class="setup__logo" width="72" height="72">
     <h1>Aprovações</h1>
     <p class="muted">Aqui você aprova as publicações dos clientes antes de irem para as redes.</p>
-    <div id="setup-link" class="setup__step">
-      <label for="campo-link">Cole o link de acesso que o Zaquê enviou</label>
-      <input id="campo-link" type="url" inputmode="url" placeholder="https://…#api=…" autocomplete="off">
-    </div>
-    <fieldset class="setup__step">
-      <legend>Quem é você?</legend>
-      <div class="escolha-nome" id="escolha-nome"></div>
-    </fieldset>
-    <button class="btn btn--primary btn--block" id="btn-entrar" disabled>Entrar</button>
+    <form id="form-login" class="setup__form">
+      <fieldset class="setup__step">
+        <legend>Quem é você?</legend>
+        <div class="escolha-nome" id="escolha-nome"></div>
+      </fieldset>
+      <div class="setup__step">
+        <label for="campo-senha">Senha</label>
+        <input id="campo-senha" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      <input type="text" name="username" id="campo-usuario" autocomplete="username" hidden>
+      <button class="btn btn--primary btn--block" id="btn-entrar" disabled>Entrar</button>
+    </form>
     <button class="btn btn--ghost btn--block" id="btn-demo">Ver demonstração</button>
     <p id="setup-erro" class="erro" role="alert"></p>
   </div>
+</section>
+
+<!-- Escolha do cliente -->
+<section id="tela-clientes" class="clientes-tela" hidden>
+  <header class="clientes-tela__topo">
+    <div>
+      <h1>Clientes</h1>
+      <p class="muted" id="clientes-ola">Escolha o cliente para ver o conteúdo.</p>
+    </div>
+    <button class="btn btn--small btn--ghost" id="btn-sair-clientes">Sair</button>
+  </header>
+  <div class="clientes-grade" id="clientes-grade"><div class="esqueleto" style="height:140px"></div></div>
 </section>
 
 <!-- App -->
 <div id="tela-app" hidden>
   <header class="topo">
     <div class="topo__linha">
-      <div>
-        <h1 class="topo__titulo">Aprovações</h1>
+      <button class="topo__cliente" id="btn-cliente" aria-label="Trocar cliente">
+        <span class="topo__foto" id="topo-foto"></span>
+        <span>
+        <strong class="topo__titulo" id="topo-titulo">Aprovações</strong>
         <p class="topo__sub" id="resumo" aria-live="polite">Carregando…</p>
-      </div>
+        </span>
+      </button>
       <div class="topo__acoes">
         <button class="icon-btn" id="btn-atualizar" aria-label="Atualizar">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -73,6 +91,7 @@
   <div class="menu" id="menu" hidden role="menu">
     <p class="menu__quem" id="menu-quem"></p>
     <button role="menuitem" id="menu-notif">Ativar notificações</button>
+    <button role="menuitem" id="menu-cliente">Trocar cliente</button>
     <button role="menuitem" id="menu-trocar">Trocar de pessoa</button>
     <button role="menuitem" id="menu-sair" class="perigo">Sair deste aparelho</button>
   </div>

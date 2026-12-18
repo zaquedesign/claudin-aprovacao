@@ -1,4 +1,9 @@
 # Changelog
+## v1.9 — Login e escolha do cliente (18/12/2026)
+- Tela de login: Zaquê ou André, cada um com a própria senha (propriedades SENHA_ZAQUE e SENHA_ANDRE no Apps Script). A sessão vale 90 dias; trocar a senha derruba as sessões antigas. 5 senhas erradas seguidas bloqueiam por 15 minutos.
+- Depois do login aparece a tela "Clientes", com nome e foto de perfil (perfil.png da pasta do cliente no Drive) e quantas peças aguardam. O app mostra só o conteúdo do cliente escolhido (Pendentes, Respondidas e Programação). Tocar no nome do cliente no topo volta para a escolha.
+- Os clientes são as pastas de HUB IA/CLIENTES no Drive. Os links de acesso antigos continuam funcionando.
+
 ## v1.8.1 — Data/hora ao reabrir peça aprovada (17/12/2026)
 - Ao abrir para edição uma peça aprovada, o card já vem em "Aprovado" com o campo de data/hora programado. Se ainda não foi publicada, a data e o horário podem ser alterados. Se já foi publicada, o campo mostra quando saiu, em cinza e desabilitado.
 

@@ -1,5 +1,5 @@
 /* Service worker: cache do app, badge e notificações */
-const VERSAO = 'aprov-v14';
+const VERSAO = 'aprov-v15';
 const APP = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {

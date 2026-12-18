@@ -2,14 +2,15 @@
 (() => {
   'use strict';
   const CHAVE = 'aprov.config';
-  const PADRAO_NOMES = ['Isaac', 'André'];
+  const PADRAO_NOMES = ['Zaquê', 'André'];   // quem entra com senha (propriedades SENHA_ZAQUE / SENHA_ANDRE)
+  const API_PADRAO = 'https://script.google.com/macros/s/AKfycbwc3GzVZnMPVSGe4qRajrR076sLQop9x46LEvCquDs5CtC3r1qr1CKsQHzvlJVMV0o/exec';
   const ROTULO = { APROVADO: 'Aprovado', ALTERACOES: 'Alterações', NAO_APROVADO: 'Não aprovado' };
   const TIPO = { feed: 'Post', carrossel: 'Carrossel', stories: 'Stories', reels: 'Reels' };
   const $ = (s, el = document) => el.querySelector(s);
 
   let cfg = carregarCfg();
   let demo = new URLSearchParams(location.search).has('demo');
-  let estado = { aba: 'pendentes', filtro: '', pecas: [], historico: null, agendamentos: null, carregando: false, mes: null };
+  let estado = { aba: 'pendentes', filtro: cfg.cliente || '', clientes: [], pecas: [], historico: null, agendamentos: null, carregando: false, mes: null };
 
   // ---------- Config ----------
   function carregarCfg() {
@@ -35,8 +36,14 @@
     const q = new URLSearchParams({ action, token: cfg.token, ...params });
     const r = await fetch(`${cfg.api}?${q}`, { cache: 'no-store' });
     const j = await r.json();
-    if (!j.ok) throw new Error(j.erro || 'Erro no servidor');
+    if (!j.ok) { sessaoExpirada(j.erro); throw new Error(j.erro || 'Erro no servidor'); }
     return j.data;
+  }
+  function sessaoExpirada(erro) {
+    if (erro === 'Acesso negado' && String(cfg.token || '').startsWith('s.')) {
+      salvarCfg({ api: cfg.api, nome: cfg.nome, cliente: cfg.cliente });
+      abrirSetup('Sua sessão expirou. Entre de novo.');
+    }
   }
   async function apiPost(body) {
     if (demo) return Demo.post(body);
@@ -45,7 +52,7 @@
       body: JSON.stringify({ token: cfg.token, ...body })
     });
     const j = await r.json();
-    if (!j.ok) throw new Error(j.erro || 'Erro no servidor');
+    if (!j.ok) { if (body.action !== 'login') sessaoExpirada(j.erro); throw new Error(j.erro || 'Erro no servidor'); }
     return j.data;
   }
 
@@ -70,48 +77,103 @@
     else abrirSetup();
   }
 
-  function abrirSetup() {
-    $('#tela-app').hidden = true;
+  function abrirSetup(aviso = '') {
+    $('#tela-app').hidden = true; $('#tela-clientes').hidden = true;
     $('#tela-setup').hidden = false;
-    const temLink = cfg.api && cfg.token;
-    $('#setup-link').hidden = !!temLink;
-    const box = $('#escolha-nome');
+    $('#setup-erro').textContent = aviso;
+    const box = $('#escolha-nome'), senha = $('#campo-senha'), form = $('#form-login');
     box.innerHTML = '';
-    let escolhido = cfg.nome || '';
+    let escolhido = PADRAO_NOMES.includes(cfg.nome) ? cfg.nome : '';
+    const validar = () => { $('#btn-entrar').disabled = !(escolhido && senha.value); $('#campo-usuario').value = escolhido; };
     for (const n of PADRAO_NOMES) {
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = n; b.setAttribute('aria-pressed', String(n === escolhido));
       b.onclick = () => {
         escolhido = n;
         box.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-        validar();
+        validar(); senha.focus();
       };
       box.append(b);
     }
-    const campo = $('#campo-link');
-    const validar = () => { $('#btn-entrar').disabled = !(escolhido && (temLink || lerLink(campo.value.trim()))); };
-    campo.oninput = validar;
+    senha.value = ''; senha.oninput = validar;
     validar();
-    $('#btn-entrar').onclick = async () => {
-      const base = temLink ? cfg : lerLink(campo.value.trim());
-      if (!base) { $('#setup-erro').textContent = 'Esse link não parece o link de acesso. Peça um novo ao Zaquê.'; return; }
-      salvarCfg({ ...base, nome: escolhido });
-      $('#btn-entrar').disabled = true; $('#btn-entrar').textContent = 'Conectando…';
-      try { await api('ping'); abrirApp(); }
-      catch (e) { $('#setup-erro').textContent = 'Não consegui conectar: ' + e.message; }
+    form.onsubmit = async (ev) => {
+      ev.preventDefault();
+      if ($('#btn-entrar').disabled) return;
+      $('#btn-entrar').disabled = true; $('#btn-entrar').textContent = 'Entrando…'; $('#setup-erro').textContent = '';
+      try {
+        const base = { api: cfg.api || API_PADRAO };
+        cfg = { ...cfg, ...base };
+        const r = await apiPost({ action: 'login', nome: escolhido, senha: senha.value });
+        salvarCfg({ api: base.api, token: r.token, nome: r.nome, cliente: cfg.cliente || '' });
+        senha.value = '';
+        abrirApp();
+      } catch (e) { $('#setup-erro').textContent = e.message; }
       finally { $('#btn-entrar').textContent = 'Entrar'; validar(); }
     };
     $('#btn-demo').onclick = () => { location.search = '?demo'; };
   }
 
+  // ---------- Escolha do cliente ----------
+  function abrirClientes() {
+    $('#tela-app').hidden = true; $('#tela-setup').hidden = true;
+    $('#tela-clientes').hidden = false;
+    $('#clientes-ola').textContent = `Olá, ${demo ? 'Zaquê' : cfg.nome}. Escolha o cliente para ver o conteúdo.`;
+    $('#btn-sair-clientes').onclick = sair;
+    renderClientes();
+    if (!estado.clientes.length) carregar({ silencioso: true }).then(renderClientes);
+  }
+  function renderClientes() {
+    const grade = $('#clientes-grade');
+    if ($('#tela-clientes').hidden) return;
+    if (!estado.clientes.length) { if (!estado.carregando) grade.innerHTML = '<p class="muted">Nenhum cliente encontrado na pasta CLIENTES do Drive.</p>'; return; }
+    grade.innerHTML = '';
+    for (const c of estado.clientes) {
+      const n = estado.pecas.filter(p => p.cliente === c.nome).length;
+      const b = document.createElement('button');
+      b.className = 'cliente-card' + (c.nome === estado.filtro ? ' cliente-card--atual' : '');
+      b.innerHTML = `<span class="cliente-card__foto"><span>${esc(iniciais(c.nome))}</span></span>
+        <span class="cliente-card__nome">${esc(c.nome)}</span>
+        <span class="cliente-card__qtd${n ? '' : ' cliente-card__qtd--zero'}">${n ? `${n} aguardando` : 'Tudo em dia'}</span>`;
+      if (c.perfil) {
+        const foto = document.createElement('img'); foto.alt = '';
+        foto.onload = () => b.querySelector('.cliente-card__foto').replaceChildren(foto);
+        carregarImagem(foto, c.perfil);
+      }
+      b.onclick = () => escolherCliente(c.nome);
+      grade.append(b);
+    }
+  }
+  function escolherCliente(nome) {
+    estado.filtro = nome; estado.mes = null;
+    if (!demo) salvarCfg({ ...cfg, cliente: nome });
+    $('#tela-clientes').hidden = true; $('#tela-app').hidden = false;
+    pintarTopo(); render();
+  }
+  function pintarTopo() {
+    const c = estado.clientes.find(x => x.nome === estado.filtro);
+    $('#topo-titulo').textContent = estado.filtro || 'Aprovações';
+    const foto = $('#topo-foto');
+    foto.innerHTML = `<span>${esc(iniciais(estado.filtro || 'A'))}</span>`;
+    if (c?.perfil) { const img = document.createElement('img'); img.alt = ''; img.onload = () => foto.replaceChildren(img); carregarImagem(img, c.perfil); }
+  }
+  function sair() {
+    if (demo) { location.search = ''; return; }
+    localStorage.removeItem(CHAVE); cfg = {}; estado.filtro = ''; estado.clientes = []; estado.pecas = [];
+    atualizarBadge(0); abrirSetup();
+  }
+
   function abrirApp() {
     $('#tela-setup').hidden = true;
-    $('#tela-app').hidden = false;
     $('#banner-demo').hidden = !demo;
-    const nome = demo ? 'Isaac' : cfg.nome;
+    const nome = demo ? 'Zaquê' : cfg.nome;
     $('#btn-menu').textContent = (nome || '?').slice(0, 1).toUpperCase();
     $('#menu-quem').textContent = demo ? 'Demonstração' : `Você está como ${nome}`;
     mostrarBannerNotif();
+    $('#btn-cliente').onclick = abrirClientes;
+    if (!estado.filtro) { abrirClientes(); return; }
+    $('#tela-app').hidden = false;
+    pintarTopo();
     carregar();
   }
 
@@ -123,6 +185,11 @@
     try {
       const d = await api('pendentes');
       estado.pecas = d.pecas || [];
+      estado.clientes = d.clientes || [...new Set(estado.pecas.map(p => p.cliente))].map(nome => ({ nome, perfil: estado.pecas.find(p => p.cliente === nome)?.perfil }));
+      if (estado.filtro && !estado.clientes.some(c => c.nome === estado.filtro)) estado.filtro = '';
+      renderClientes();
+      if ($('#tela-clientes').hidden && !estado.filtro) { abrirClientes(); return; }
+      pintarTopo();
       atualizarBadge(d.count);
       if (estado.aba !== 'pendentes') { estado.historico = null; estado.agendamentos = null; }
       render();
@@ -139,7 +206,7 @@
   }
 
   function render() {
-    const n = estado.pecas.length;
+    const n = estado.pecas.filter(p => !estado.filtro || p.cliente === estado.filtro).length;
     $('#contador-aba').textContent = n;
     $('#contador-aba').dataset.zero = String(n === 0);
     $('#resumo').textContent = n === 0 ? 'Tudo em dia' : n === 1 ? '1 publicação aguardando você' : `${n} publicações aguardando você`;
@@ -157,22 +224,7 @@
     for (const p of visiveis) lista.append(montarCard(p));
   }
 
-  function renderFiltros() {
-    const clientes = [...new Set(estado.pecas.map(p => p.cliente))];
-    const box = $('#filtros');
-    box.hidden = clientes.length < 2 || estado.aba === 'respondidas';
-    if (box.hidden) { estado.filtro = ''; return; }
-    box.innerHTML = '';
-    for (const c of ['', ...clientes]) {
-      const b = document.createElement('button');
-      b.className = 'chip';
-      const qtd = c ? estado.pecas.filter(p => p.cliente === c).length : estado.pecas.length;
-      b.textContent = `${c || 'Todos'} (${qtd})`;
-      b.setAttribute('aria-pressed', String(estado.filtro === c));
-      b.onclick = () => { estado.filtro = c; render(); };
-      box.append(b);
-    }
-  }
+  function renderFiltros() { $('#filtros').hidden = true; }   // o cliente agora é escolhido na tela de clientes
 
   // ---------- Card de publicação ----------
   function montarCard(p, opts = {}) {
@@ -603,16 +655,18 @@
     if (!estado.historico || !estado.agendamentos) {
       lista.innerHTML = '<div class="esqueleto" style="height:120px"></div><div class="esqueleto" style="height:120px"></div>';
       try {
-        const [h, a] = await Promise.all([api('historico', { limite: 40 }), api('agendamentos', { limite: 60 })]);
+        const [h, a] = await Promise.all([api('historico', { limite: 80 }), api('agendamentos', { limite: 100 })]);
         estado.historico = h.itens; estado.agendamentos = a;
       } catch (e) { lista.innerHTML = `<div class="vazio"><h2>Não consegui carregar</h2><p>${esc(e.message)}</p></div>`; return; }
     }
     if (estado.aba !== 'respondidas') return;
-    if (!estado.historico.length) {
+    const doCli = x => !estado.filtro || x.cliente === estado.filtro;
+    const hist = estado.historico.filter(doCli);
+    if (!hist.length) {
       lista.innerHTML = '<div class="vazio"><div class="grande">🗂️</div><h2>Nada respondido ainda</h2><p>As respostas enviadas por aqui aparecem nesta aba.</p></div>';
       return;
     }
-    const ags = estado.agendamentos.itens || [];
+    const ags = (estado.agendamentos.itens || []).filter(doCli);
     const ativos = ags.filter(a => /AGENDADO|PUBLICANDO|ERRO|PARCIAL/.test(a.status));
     const feitos = ags.filter(a => a.status === 'PUBLICADO').slice(0, 5);
     const agsVis = [...ativos.sort((x, y) => x.publicarEm < y.publicarEm ? -1 : 1), ...feitos];
@@ -620,7 +674,7 @@
     const htmlAg = (ativos.length || feitos.length) ? `<h3 class="secao">Publicações agendadas</h3>
       ${estado.agendamentos.instagramConectado ? '' : '<p class="aviso-ig">O Instagram ainda não foi conectado. As publicações ficam agendadas e só saem depois da conexão.</p>'}
       ${agsVis.map(cardAgendamento).join('')}` : '';
-    lista.innerHTML = htmlAg + '<h3 class="secao">Respostas</h3>' + estado.historico.map((r, n) => {
+    lista.innerHTML = htmlAg + '<h3 class="secao">Respostas</h3>' + hist.map((r, n) => {
       const cls = /^APROVADO/.test(r.decisao) ? 'ok' : /ALTERA/.test(r.decisao) ? 'alt' : 'nao';
       const quando = new Date(r.quando);
       const q = isNaN(quando) ? r.quando : quando.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -639,7 +693,7 @@
       </article>`;
     }).join('');
     ligarAcoesAgendamento(lista);
-    ligarCardsClicaveis(lista, i => estado.historico[i].capa, '.resp');
+    ligarCardsClicaveis(lista, i => hist[i].capa, '.resp');
     ligarCardsClicaveis(lista, i => agsVis[i] && agsVis[i].capa, '.ag');
   }
 
@@ -772,8 +826,9 @@
   $('#btn-menu').onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; $('#btn-menu').setAttribute('aria-expanded', String(!menu.hidden)); };
   document.addEventListener('click', (e) => { if (!menu.contains(e.target)) menu.hidden = true; });
   $('#menu-notif').onclick = () => { menu.hidden = true; ativarNotificacoes(); };
-  $('#menu-trocar').onclick = () => { menu.hidden = true; if (demo) return; salvarCfg({ ...cfg, nome: '' }); abrirSetup(); };
-  $('#menu-sair').onclick = () => { menu.hidden = true; if (demo) { location.search = ''; return; } localStorage.removeItem(CHAVE); cfg = {}; atualizarBadge(0); abrirSetup(); };
+  $('#menu-cliente').onclick = () => { menu.hidden = true; abrirClientes(); };
+  $('#menu-trocar').onclick = () => { menu.hidden = true; if (demo) return; salvarCfg({ api: cfg.api, cliente: cfg.cliente }); abrirSetup(); };
+  $('#menu-sair').onclick = () => { menu.hidden = true; sair(); };
   $('#btn-notif').onclick = ativarNotificacoes;
   $('#btn-fechar-banner').onclick = () => { localStorage.setItem('aprov.banner', 'fechado'); $('#banner-notif').hidden = true; };
   $('#btn-sair-demo').onclick = () => { location.search = ''; };
