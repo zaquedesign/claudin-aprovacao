@@ -410,3 +410,6 @@ body.sem-rolagem { overflow: hidden; }
   color: var(--muted); display: grid; place-items: center; cursor: pointer; border-radius: 10px; }
 .olho:hover { color: var(--ink); }
 .olho svg { width: 20px; height: 20px; }
+
+.lembrar { display: flex; align-items: center; gap: 10px; font-size: 14.5px; cursor: pointer; }
+.lembrar input { width: 20px; height: 20px; accent-color: var(--accent); }

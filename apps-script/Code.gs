@@ -130,9 +130,10 @@ function limite_(chave, max, msg) {
   if (n >= max) throw new Error(msg);
   return function () { cache.put(chave, String(n + 1), 900); };
 }
-function abrirSessao_(nome) {
+// lembrar = "manter conectado neste aparelho": sessão de 1 ano; sem isso, 12 horas.
+function abrirSessao_(nome, lembrar) {
   var props = PropertiesService.getScriptProperties();
-  var validade = Date.now() + 90 * 24 * 3600 * 1000;
+  var validade = Date.now() + (lembrar === false ? 12 * 3600 * 1000 : 365 * 24 * 3600 * 1000);
   var corpo = Utilities.base64EncodeWebSafe(JSON.stringify({ n: nome, v: validade }), Utilities.Charset.UTF_8).replace(/=+$/, '');
   // A assinatura muda se a senha mudar: trocar a senha derruba as sessões antigas.
   var assinatura = hmac_(corpo, props.getProperty('TOKEN') + '|' + props.getProperty(chaveSenha_(nome)));
@@ -146,7 +147,7 @@ function login_(b) {
   Utilities.sleep(400);
   if (!conferirSenha_(senha, b.senha)) { errou(); throw new Error('Senha incorreta'); }
   CacheService.getScriptCache().remove('login-erros-' + chaveSenha_(nome));
-  var out = abrirSessao_(nome);
+  var out = abrirSessao_(nome, b.lembrar);
   out.trocarSenha = !/^h:/.test(senha);   // senha provisória: pedir uma nova
   return out;
 }
@@ -159,7 +160,7 @@ function trocarSenha_(b, sessao) {
   }
   if (b.novaSenha === b.senhaAtual) throw new Error('A senha nova precisa ser diferente da atual.');
   gravarSenha_(nome, b.novaSenha);
-  return abrirSessao_(nome);
+  return abrirSessao_(nome, b.lembrar);
 }
 // Esqueci a senha / primeiro acesso: código de 6 dígitos para o e-mail da propriedade EMAIL_<NOME>.
 function pedirCodigo_(b) {
@@ -186,7 +187,7 @@ function redefinirSenha_(b) {
   if (hashSenha_(String(b.codigo || '').trim(), kE) !== certo) { errou(); throw new Error('Código incorreto'); }
   gravarSenha_(nome, b.novaSenha);
   cache.remove('codigo-' + kE); cache.remove('login-erros-' + chaveSenha_(nome));
-  return abrirSessao_(nome);
+  return abrirSessao_(nome, b.lembrar);
 }
 // Rode uma vez no editor para autorizar o envio de e-mail (código de recuperação).
 function autorizarEmail() {

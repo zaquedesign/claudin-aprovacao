@@ -1,4 +1,8 @@
 # Changelog
+## v1.9.2 — Manter conectado (18/12/2026)
+- Login com a opção "Manter conectado neste aparelho" (marcada por padrão): a sessão fica salva por 1 ano e o app abre direto, sem pedir senha. Desmarcada, a sessão dura até fechar o app (no máximo 12 h). No Chrome/Android, o navegador também oferece guardar a senha.
+- Olhinho para mostrar/ocultar a senha.
+
 ## v1.9.1 — Senhas: provisória, alterar e esqueci a senha (18/12/2026)
 - Senha digitada à mão nas Propriedades do script (SENHA_ZAQUE, SENHA_ANDRE) vale como provisória: no primeiro login o app pede uma senha nova (8+ caracteres, letras e números), que passa a ser guardada criptografada.
 - Menu > "Alterar senha".

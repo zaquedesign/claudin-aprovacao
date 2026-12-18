@@ -13,12 +13,19 @@
   let estado = { aba: 'pendentes', filtro: cfg.cliente || '', clientes: [], pecas: [], historico: null, agendamentos: null, carregando: false, mes: null };
 
   // ---------- Config ----------
+  // Sessão "sem lembrar" fica só no sessionStorage (some ao fechar o app).
   function carregarCfg() {
-    try { return JSON.parse(localStorage.getItem(CHAVE)) || {}; } catch { return {}; }
+    let c = {};
+    try { c = JSON.parse(localStorage.getItem(CHAVE)) || {}; } catch { /* vazio */ }
+    if (!c.token) { const t = sessionStorage.getItem(CHAVE + '.sessao'); if (t) c.token = t; }
+    return c;
   }
   function salvarCfg(c) {
     cfg = c;
-    localStorage.setItem(CHAVE, JSON.stringify(c));
+    const guardar = { ...c };
+    if (c.lembrar === false && c.token) { sessionStorage.setItem(CHAVE + '.sessao', c.token); delete guardar.token; }
+    else sessionStorage.removeItem(CHAVE + '.sessao');
+    localStorage.setItem(CHAVE, JSON.stringify(guardar));
     navigator.serviceWorker?.controller?.postMessage({ tipo: 'config', cfg: c });
   }
   function lerLink(texto) {
@@ -128,6 +135,9 @@
     $('#passo-codigo').hidden = modo !== 'redefinir';
     $('#passo-nova').hidden = !['redefinir', 'nova', 'alterar'].includes(modo);
     $('#btn-esqueci').hidden = modo !== 'login';
+    $('#passo-lembrar').hidden = !['login', 'redefinir', 'nova'].includes(modo);
+    if (modo === 'login') $('#campo-lembrar').checked = cfg.lembrar !== false;
+    const lembrar = () => $('#campo-lembrar').checked;
     $('#btn-voltar-login').hidden = modo === 'login' || modo === 'nova';
     $('#btn-voltar-login').textContent = modo === 'alterar' ? 'Cancelar' : 'Voltar';
     $('#btn-demo').hidden = modo !== 'login';
@@ -160,10 +170,15 @@
     $('#btn-voltar-login').onclick = () => (modo === 'alterar' ? abrirApp() : abrirSetup('', 'login', { nome: escolhido }));
     const entrou = (r) => {
       if (r.trocarSenha) {   // senha provisória: a sessão só fica salva depois que a pessoa cria a própria senha
-        cfg = { ...cfg, api: cfg.api || API_PADRAO, token: r.token, nome: r.nome };
+        cfg = { ...cfg, api: cfg.api || API_PADRAO, token: r.token, nome: r.nome, lembrar: lembrar() };
         abrirSetup('', 'nova', { nome: r.nome, atual: extra.digitada }); return;
       }
-      salvarCfg({ api: cfg.api || API_PADRAO, token: r.token, nome: r.nome, cliente: cfg.cliente || '' });
+      salvarCfg({ api: cfg.api || API_PADRAO, token: r.token, nome: r.nome, cliente: cfg.cliente || '', lembrar: lembrar() });
+      // Oferece salvar a senha no gerenciador de senhas do navegador (Chrome/Android), se a pessoa quiser lembrar.
+      const s = extra.salvarSenha;
+      if (lembrar() && s && window.PasswordCredential) {
+        try { navigator.credentials.store(new PasswordCredential({ id: r.nome, password: s, name: r.nome })).catch(() => {}); } catch { /* sem suporte */ }
+      }
       [senha, codigo, nova, nova2].forEach(x => { x.value = ''; });
       abrirApp();
     };
@@ -175,19 +190,22 @@
       try {
         if (modo === 'login') {
           const digitada = senha.value;
-          const r = await apiPost({ action: 'login', nome: escolhido, senha: digitada });
-          extra.digitada = digitada;
+          const r = await apiPost({ action: 'login', nome: escolhido, senha: digitada, lembrar: lembrar() });
+          extra.digitada = digitada; if (!r.trocarSenha) extra.salvarSenha = digitada;
           entrou(r);
         } else if (modo === 'codigo') {
           const r = await apiPost({ action: 'pedir-codigo', nome: escolhido });
           abrirSetup('', 'redefinir', { nome: escolhido, dica: `Enviamos para ${r.enviadoPara}. Vale por 15 minutos.` });
         } else if (modo === 'redefinir') {
-          entrou(await apiPost({ action: 'redefinir-senha', nome: escolhido, codigo: codigo.value.trim(), novaSenha: nova.value }));
+          extra.salvarSenha = nova.value;
+          entrou(await apiPost({ action: 'redefinir-senha', nome: escolhido, codigo: codigo.value.trim(), novaSenha: nova.value, lembrar: lembrar() }));
         } else if (modo === 'nova') {
-          entrou(await apiPost({ action: 'trocar-senha', senhaAtual: extra.atual, novaSenha: nova.value }));
+          extra.salvarSenha = nova.value;
+          entrou(await apiPost({ action: 'trocar-senha', senhaAtual: extra.atual, novaSenha: nova.value, lembrar: lembrar() }));
           toast('Senha criada ✓');
         } else if (modo === 'alterar') {
-          entrou(await apiPost({ action: 'trocar-senha', senhaAtual: senha.value, novaSenha: nova.value }));
+          extra.salvarSenha = nova.value; $('#campo-lembrar').checked = cfg.lembrar !== false;
+          entrou(await apiPost({ action: 'trocar-senha', senhaAtual: senha.value, novaSenha: nova.value, lembrar: cfg.lembrar !== false }));
           toast('Senha alterada ✓');
         }
       } catch (e) { $('#setup-erro').textContent = e.message; btn.textContent = ROT[modo]; validar(); }
