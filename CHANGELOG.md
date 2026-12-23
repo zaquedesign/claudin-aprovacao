@@ -1,4 +1,7 @@
 # Changelog
+## v1.9.3 — Setas voltar e avançar (23/12/2026)
+- As setas do navegador (e o voltar do Android) agora funcionam dentro do app: fecham e reabrem a arte em tela cheia e a peça aberta para edição, voltam para a aba anterior e para a tela de clientes.
+
 ## v1.9.2 — Manter conectado (18/12/2026)
 - Login com a opção "Manter conectado neste aparelho" (marcada por padrão): a sessão fica salva por 1 ano e o app abre direto, sem pedir senha. Desmarcada, a sessão dura até fechar o app (no máximo 12 h). No Chrome/Android, o navegador também oferece guardar a senha.
 - Olhinho para mostrar/ocultar a senha.

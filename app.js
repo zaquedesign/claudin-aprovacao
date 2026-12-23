@@ -213,8 +213,45 @@
     $('#btn-demo').onclick = () => { location.search = '?demo'; };
   }
 
+  // ---------- Navegação (setas voltar/avançar do navegador e do Android) ----------
+  // Cada passo (cliente, aba, arte em tela cheia, peça reaberta) vira uma entrada no histórico.
+  let aplicandoHistorico = false;
+  function estadoNav(extra = {}) {
+    return { app: 1, tela: $('#tela-clientes').hidden ? 'app' : 'clientes', cliente: estado.filtro, aba: estado.aba, ...extra };
+  }
+  function navegar(st, substituir = false) {
+    if (aplicandoHistorico) return;
+    const atual = history.state;
+    if (!substituir && atual?.app && JSON.stringify(atual) === JSON.stringify(st)) return;
+    history[substituir || !atual?.app ? 'replaceState' : 'pushState'](st, '');
+  }
+  function trocarAba(aba) {
+    estado.aba = aba;
+    document.querySelectorAll('.aba').forEach(x => x.setAttribute('aria-selected', String(x.dataset.aba === aba)));
+    if (aba === 'respondidas') estado.historico = null;
+    if (aba === 'programacao') estado.agendamentos = null;
+    render();
+  }
+  window.addEventListener('popstate', (e) => {
+    const st = e.state;
+    if (!st?.app || $('#tela-app').hidden && $('#tela-clientes').hidden) return;   // login: ignora
+    aplicandoHistorico = true;
+    try {
+      if (!st.viewer && !$('#viewer').hidden) mostrarViewer(null);
+      if (!st.editor && editorAtual) editorAtual.fechar();
+      if (st.tela === 'clientes') { if ($('#tela-clientes').hidden) abrirClientes(); }
+      else {
+        if (st.cliente && (st.cliente !== estado.filtro || !$('#tela-clientes').hidden)) escolherCliente(st.cliente);
+        if (st.aba && st.aba !== estado.aba) trocarAba(st.aba);
+        if (st.editor && !editorAtual) abrirEditor(st.editor);
+        if (st.viewer && $('#viewer').hidden) mostrarViewer(st.viewer.src, st.viewer.alt);
+      }
+    } finally { aplicandoHistorico = false; }
+  });
+
   // ---------- Escolha do cliente ----------
   function abrirClientes() {
+    navegar({ app: 1, tela: 'clientes', cliente: estado.filtro, aba: estado.aba });
     $('#tela-app').hidden = true; $('#tela-setup').hidden = true;
     $('#tela-clientes').hidden = false;
     $('#clientes-ola').textContent = `Olá, ${demo ? 'Zaquê' : cfg.nome}. Escolha o cliente para ver o conteúdo.`;
@@ -247,6 +284,7 @@
     estado.filtro = nome; estado.mes = null;
     if (!demo) salvarCfg({ ...cfg, cliente: nome });
     $('#tela-clientes').hidden = true; $('#tela-app').hidden = false;
+    navegar(estadoNav());
     pintarTopo(); render();
   }
   function pintarTopo() {
@@ -272,6 +310,7 @@
     $('#btn-cliente').onclick = abrirClientes;
     if (!estado.filtro) { abrirClientes(); return; }
     $('#tela-app').hidden = false;
+    navegar(estadoNav(), true);
     pintarTopo();
     carregar();
   }
@@ -621,18 +660,26 @@
 
 
   // ---------- Reabrir uma peça já respondida (mesmo formato do card de Pendentes) ----------
+  let editorAtual = null;
   async function abrirEditor(pecaId) {
     if (!pecaId) return toast('Não achei a pasta desta peça');
+    if (editorAtual) editorAtual.fechar();
+    navegar(estadoNav({ editor: pecaId }));
     const ov = document.createElement('div');
     ov.className = 'editor'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
     ov.innerHTML = `<div class="editor__barra"><strong>Editar publicação</strong><button class="icon-btn" aria-label="Fechar">✕</button></div>
       <div class="editor__corpo"><div class="esqueleto"></div></div>`;
-    const fechar = () => { ov.remove(); document.body.classList.remove('sem-rolagem'); };
-    ov.querySelector('.editor__barra button').onclick = fechar;
+    const fechar = () => { ov.remove(); document.body.classList.remove('sem-rolagem'); if (editorAtual?.ov === ov) editorAtual = null; };
+    editorAtual = { ov, fechar };
+    // Fechar pelo ✕ = voltar no histórico (assim a seta "avançar" reabre a peça).
+    const sair = () => { if (history.state?.editor) history.back(); else fechar(); };
+    ov.querySelector('.editor__barra button').onclick = sair;
     document.body.append(ov); document.body.classList.add('sem-rolagem');
     try {
       const p = await api('peca', { id: pecaId });
+      if (editorAtual?.ov !== ov) return;
       const card = montarCard(p, { reabrir: true, aoConcluir: () => {
+        if (history.state?.editor) history.replaceState(estadoNav(), '');
         fechar();
         estado.historico = null; estado.agendamentos = null;
         render(); carregar({ silencioso: true });
@@ -907,19 +954,22 @@
     const t = $('#toast'); t.textContent = msg; t.classList.add('mostrar');
     clearTimeout(tt); tt = setTimeout(() => t.classList.remove('mostrar'), 3200);
   }
-  function abrirViewer(src, alt) {
-    $('#viewer-img').src = src; $('#viewer-img').alt = alt; $('#viewer').hidden = false; $('#viewer-fechar').focus();
+  function mostrarViewer(src, alt) {
+    if (!src) { $('#viewer').hidden = true; $('#viewer-img').src = ''; return; }
+    $('#viewer-img').src = src; $('#viewer-img').alt = alt || ''; $('#viewer').hidden = false; $('#viewer-fechar').focus();
   }
-  function fecharViewer() { $('#viewer').hidden = true; $('#viewer-img').src = ''; }
+  function abrirViewer(src, alt) {
+    navegar({ ...(history.state?.app ? history.state : estadoNav()), viewer: { src, alt } });
+    mostrarViewer(src, alt);
+  }
+  function fecharViewer() { if (history.state?.viewer) history.back(); else mostrarViewer(null); }
 
   // ---------- Eventos globais ----------
   $('#btn-atualizar').onclick = () => carregar();
   document.querySelectorAll('.aba').forEach(a => a.onclick = () => {
-    estado.aba = a.dataset.aba;
-    document.querySelectorAll('.aba').forEach(x => x.setAttribute('aria-selected', String(x === a)));
-    if (estado.aba === 'respondidas') estado.historico = null;
-    if (estado.aba === 'programacao') estado.agendamentos = null;
-    render();
+    if (a.dataset.aba === estado.aba) return;
+    trocarAba(a.dataset.aba);
+    navegar(estadoNav());
   });
   const menu = $('#menu');
   $('#btn-menu').onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; $('#btn-menu').setAttribute('aria-expanded', String(!menu.hidden)); };
