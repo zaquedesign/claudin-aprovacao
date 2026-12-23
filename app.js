@@ -14,17 +14,31 @@
 
   // ---------- Config ----------
   // Sessão "sem lembrar" fica só no sessionStorage (some ao fechar o app).
+  // Cópia da sessão num cookie de 1 ano: se o navegador do celular limpar o localStorage, o login continua.
+  function lerCookieSessao() { const m = document.cookie.match(/(?:^|; )aprov_sessao=([^;]+)/); return m ? decodeURIComponent(m[1]) : ''; }
+  function gravarCookieSessao(t) {
+    document.cookie = t ? `aprov_sessao=${encodeURIComponent(t)}; max-age=${365 * 86400}; path=/; SameSite=Strict; Secure`
+      : 'aprov_sessao=; max-age=0; path=/; SameSite=Strict; Secure';
+  }
   function carregarCfg() {
     let c = {};
     try { c = JSON.parse(localStorage.getItem(CHAVE)) || {}; } catch { /* vazio */ }
     if (!c.token) { const t = sessionStorage.getItem(CHAVE + '.sessao'); if (t) c.token = t; }
+    if (!c.token) {   // localStorage apagado pelo navegador: recupera do cookie
+      const t = lerCookieSessao();
+      if (t) { c.token = t; c.lembrar = true; try { const n = JSON.parse(decodeURIComponent(escape(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))))).n; if (n) c.nome = n; } catch { /* sem nome */ } }
+    }
     return c;
   }
   function salvarCfg(c) {
     cfg = c;
     const guardar = { ...c };
-    if (c.lembrar === false && c.token) { sessionStorage.setItem(CHAVE + '.sessao', c.token); delete guardar.token; }
-    else sessionStorage.removeItem(CHAVE + '.sessao');
+    if (c.lembrar === false && c.token) { sessionStorage.setItem(CHAVE + '.sessao', c.token); delete guardar.token; gravarCookieSessao(''); }
+    else {
+      sessionStorage.removeItem(CHAVE + '.sessao');
+      gravarCookieSessao(String(c.token || '').startsWith('s.') ? c.token : '');
+      if (c.token) navigator.storage?.persist?.().catch(() => {});   // pede ao navegador para não apagar os dados do app
+    }
     localStorage.setItem(CHAVE, JSON.stringify(guardar));
     navigator.serviceWorker?.controller?.postMessage({ tipo: 'config', cfg: c });
   }
@@ -46,8 +60,15 @@
     if (!j.ok) { sessaoExpirada(j.erro); throw new Error(j.erro || 'Erro no servidor'); }
     return j.data;
   }
-  function sessaoExpirada(erro) {
-    if (erro === 'Acesso negado' && String(cfg.token || '').startsWith('s.')) {
+  let conferindoSessao = false;
+  async function sessaoExpirada(erro) {
+    if (erro === 'Acesso negado' && String(cfg.token || '').startsWith('s.') && !conferindoSessao) {
+      // Confere de novo antes de deslogar (uma falha isolada não pode apagar o acesso salvo).
+      conferindoSessao = true;
+      try {
+        const j = await fetch(`${cfg.api}?${new URLSearchParams({ action: 'ping', token: cfg.token })}`, { cache: 'no-store' }).then(r => r.json());
+        if (j.ok) return;
+      } catch { return; } finally { conferindoSessao = false; }
       salvarCfg({ api: cfg.api, nome: cfg.nome, cliente: cfg.cliente });
       abrirSetup('Sua sessão expirou. Entre de novo.');
     }
@@ -77,7 +98,8 @@
     // Link de acesso aberto direto (…/#api=…&token=…&nome=…)
     const doHash = lerLink(location.href);
     if (doHash) {
-      salvarCfg({ ...doHash, nome: doHash.nome || cfg.nome || '' });
+      // Link de acesso antigo (favorito ou atalho na tela inicial): não derruba a sessão já aberta com senha.
+      if (!String(cfg.token || '').startsWith('s.')) salvarCfg({ ...cfg, api: doHash.api || cfg.api, nome: cfg.nome || doHash.nome || '' });
       history.replaceState(null, '', location.pathname + location.search);
     }
     // Sempre começa pelo login: só uma sessão aberta com senha (token "s.…") entra direto.
@@ -297,7 +319,7 @@
   }
   function sair() {
     if (demo) { location.search = ''; return; }
-    localStorage.removeItem(CHAVE); cfg = {}; estado.filtro = ''; estado.clientes = []; estado.pecas = [];
+    localStorage.removeItem(CHAVE); sessionStorage.removeItem(CHAVE + '.sessao'); gravarCookieSessao(''); cfg = {}; estado.filtro = ''; estado.clientes = []; estado.pecas = [];
     atualizarBadge(0); abrirSetup();
   }
 

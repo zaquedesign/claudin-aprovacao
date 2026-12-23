@@ -1,4 +1,9 @@
 # Changelog
+## v1.9.5 — "Manter conectado" mais resistente (23/12/2026)
+- A sessão também fica num cookie de 1 ano: se o navegador do celular apagar os dados do site, o app continua conectado. O app pede ao navegador armazenamento persistente.
+- Link de acesso antigo (favorito/atalho com #api=…&token=…) não derruba mais a sessão aberta com senha.
+- Antes de pedir login de novo por "Acesso negado", o app confere a sessão mais uma vez.
+
 ## v1.9.4 — Deslizar o carrossel em tela cheia (23/12/2026)
 - Ao abrir uma arte de carrossel em tela cheia, dá para deslizar com o dedo para a próxima e para a anterior (contador "2 / 5"; no computador, setas na tela e do teclado). Voltar/avançar reabre na arte onde parou.
 
