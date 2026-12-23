@@ -238,13 +238,14 @@
     aplicandoHistorico = true;
     try {
       if (!st.viewer && !$('#viewer').hidden) mostrarViewer(null);
+      else if (st.viewer && !$('#viewer').hidden) irParaSlideViewer(st.viewer.i || 0, false);
       if (!st.editor && editorAtual) editorAtual.fechar();
       if (st.tela === 'clientes') { if ($('#tela-clientes').hidden) abrirClientes(); }
       else {
         if (st.cliente && (st.cliente !== estado.filtro || !$('#tela-clientes').hidden)) escolherCliente(st.cliente);
         if (st.aba && st.aba !== estado.aba) trocarAba(st.aba);
         if (st.editor && !editorAtual) abrirEditor(st.editor);
-        if (st.viewer && $('#viewer').hidden) mostrarViewer(st.viewer.src, st.viewer.alt);
+        if (st.viewer && $('#viewer').hidden) mostrarViewer(st.viewer.grupo || [{ src: st.viewer.src, alt: st.viewer.alt }], st.viewer.i || 0);
       }
     } finally { aplicandoHistorico = false; }
   });
@@ -596,7 +597,11 @@
         // O quadro acompanha a proporção real da arte (1080×1350, 1080×1440…), sem faixa preta.
         if (i === 0 && formato !== 'stories' && img.naturalWidth) trilho.style.setProperty('--ar', `${img.naturalWidth} / ${img.naturalHeight}`);
       });
-      img.onclick = () => abrirViewer(img.src, img.alt);
+      img.onclick = () => {
+        // Carrossel: a tela cheia leva todas as artes do formato, para deslizar entre elas.
+        const todas = [...trilho.querySelectorAll('img')].filter(x => x.src);
+        abrirViewer(todas.map(x => ({ src: x.src, alt: x.alt })), Math.max(0, todas.indexOf(img)));
+      };
       s.append(img);
       trilho.append(s);
       if (imgs.length > 1) pontos.append(document.createElement('i'));
@@ -784,7 +789,7 @@
         </div>`).join('') : '<p class="cal__vazio">Nada programado neste dia.</p>');
       box.querySelectorAll('img.cal__item-img').forEach(img => {
         const x = doDia[+img.dataset.n]; carregarImagem(img, x.capa);
-        img.onclick = () => abrirViewer(img.src, x.titulo);
+        img.onclick = () => abrirViewer([{ src: img.src, alt: x.titulo }], 0);
       });
       box.querySelectorAll('[data-abrir]').forEach(b => b.onclick = () => abrirEditor(b.dataset.abrir));
     };
@@ -954,13 +959,35 @@
     const t = $('#toast'); t.textContent = msg; t.classList.add('mostrar');
     clearTimeout(tt); tt = setTimeout(() => t.classList.remove('mostrar'), 3200);
   }
-  function mostrarViewer(src, alt) {
-    if (!src) { $('#viewer').hidden = true; $('#viewer-img').src = ''; return; }
-    $('#viewer-img').src = src; $('#viewer-img').alt = alt || ''; $('#viewer').hidden = false; $('#viewer-fechar').focus();
+  // Tela cheia com deslize (carrossel): trilho horizontal com scroll-snap.
+  let viewerGrupo = [];
+  function mostrarViewer(grupo, i = 0) {
+    const tr = $('#viewer-trilho');
+    if (!grupo) { $('#viewer').hidden = true; tr.innerHTML = ''; viewerGrupo = []; return; }
+    viewerGrupo = grupo;
+    tr.innerHTML = grupo.map((g, n) => `<div class="viewer__slide"><img src="${esc(g.src)}" alt="${esc(g.alt || '')}" data-n="${n}"></div>`).join('');
+    const multi = grupo.length > 1;
+    $('#viewer-ant').hidden = $('#viewer-prox').hidden = $('#viewer-cont').hidden = !multi;
+    $('#viewer').hidden = false;
+    irParaSlideViewer(i, false);
+    $('#viewer-fechar').focus();
   }
-  function abrirViewer(src, alt) {
-    navegar({ ...(history.state?.app ? history.state : estadoNav()), viewer: { src, alt } });
-    mostrarViewer(src, alt);
+  function slideAtualViewer() { const tr = $('#viewer-trilho'); return Math.round(tr.scrollLeft / (tr.clientWidth || 1)); }
+  function irParaSlideViewer(i, suave = true) {
+    const tr = $('#viewer-trilho'), n = viewerGrupo.length;
+    i = Math.max(0, Math.min(n - 1, i));
+    tr.scrollTo({ left: i * tr.clientWidth, behavior: suave ? 'smooth' : 'instant' });
+    atualizarContViewer(i);
+  }
+  function atualizarContViewer(i = slideAtualViewer()) {
+    const n = viewerGrupo.length;
+    $('#viewer-cont').textContent = `${i + 1} / ${n}`;
+    $('#viewer-ant').disabled = i <= 0; $('#viewer-prox').disabled = i >= n - 1;
+  }
+  function abrirViewer(grupo, i = 0) {
+    if (typeof grupo === 'string') grupo = [{ src: grupo, alt: i }], i = 0;
+    navegar({ ...(history.state?.app ? history.state : estadoNav()), viewer: { grupo, i } });
+    mostrarViewer(grupo, i);
   }
   function fecharViewer() { if (history.state?.viewer) history.back(); else mostrarViewer(null); }
 
@@ -983,6 +1010,22 @@
   $('#btn-fechar-banner').onclick = () => { localStorage.setItem('aprov.banner', 'fechado'); $('#banner-notif').hidden = true; };
   $('#btn-sair-demo').onclick = () => { location.search = ''; };
   $('#viewer-fechar').onclick = fecharViewer;
+  $('#viewer-ant').onclick = () => irParaSlideViewer(slideAtualViewer() - 1);
+  $('#viewer-prox').onclick = () => irParaSlideViewer(slideAtualViewer() + 1);
+  let tViewer;
+  $('#viewer-trilho').addEventListener('scroll', () => {
+    clearTimeout(tViewer);
+    tViewer = setTimeout(() => {
+      const i = slideAtualViewer(); atualizarContViewer(i);
+      // Guarda em qual arte parou (voltar/avançar reabre nela), sem criar passos novos no histórico.
+      if (history.state?.viewer && history.state.viewer.i !== i) history.replaceState({ ...history.state, viewer: { ...history.state.viewer, i } }, '');
+    }, 120);
+  }, { passive: true });
+  document.addEventListener('keydown', (e) => {
+    if ($('#viewer').hidden) return;
+    if (e.key === 'ArrowRight') irParaSlideViewer(slideAtualViewer() + 1);
+    if (e.key === 'ArrowLeft') irParaSlideViewer(slideAtualViewer() - 1);
+  });
   $('#viewer').onclick = (e) => { if (e.target.id === 'viewer') fecharViewer(); };
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { fecharViewer(); menu.hidden = true; } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && $('#tela-app').hidden === false) carregar({ silencioso: true }); });

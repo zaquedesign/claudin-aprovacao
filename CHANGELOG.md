@@ -1,4 +1,7 @@
 # Changelog
+## v1.9.4 — Deslizar o carrossel em tela cheia (23/12/2026)
+- Ao abrir uma arte de carrossel em tela cheia, dá para deslizar com o dedo para a próxima e para a anterior (contador "2 / 5"; no computador, setas na tela e do teclado). Voltar/avançar reabre na arte onde parou.
+
 ## v1.9.3 — Setas voltar e avançar (23/12/2026)
 - As setas do navegador (e o voltar do Android) agora funcionam dentro do app: fecham e reabrem a arte em tela cheia e a peça aberta para edição, voltam para a aba anterior e para a tela de clientes.
 

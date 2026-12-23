@@ -117,7 +117,10 @@
 <!-- Visualizador em tela cheia -->
 <div class="viewer" id="viewer" hidden role="dialog" aria-modal="true" aria-label="Arte em tela cheia">
   <button class="viewer__fechar icon-btn" id="viewer-fechar" aria-label="Fechar">✕</button>
-  <img id="viewer-img" alt="">
+  <div class="viewer__trilho" id="viewer-trilho"></div>
+  <button class="viewer__seta viewer__seta--esq icon-btn" id="viewer-ant" aria-label="Arte anterior">‹</button>
+  <button class="viewer__seta viewer__seta--dir icon-btn" id="viewer-prox" aria-label="Próxima arte">›</button>
+  <span class="viewer__cont" id="viewer-cont" aria-live="polite"></span>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
