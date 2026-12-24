@@ -1,4 +1,7 @@
 # Changelog
+## v1.12.2 — Botão "PUBLICAR FORA DO APP" (24/12/2026)
+- Só o texto do botão em Pendentes; etiqueta e status continuam "PUBLICADO FORA DO APP".
+
 ## v1.12.1 — Texto "PUBLICADO FORA DO APP" (24/12/2026)
 - Botão e etiqueta passam a dizer "PUBLICADO FORA DO APP" (peças marcadas antes com "PUBLICADO (fora do app)" continuam reconhecidas como publicadas).
 
