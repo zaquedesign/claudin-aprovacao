@@ -1,4 +1,7 @@
 # Changelog
+## v1.12.1 — Texto "PUBLICADO FORA DO APP" (24/12/2026)
+- Botão e etiqueta passam a dizer "PUBLICADO FORA DO APP" (peças marcadas antes com "PUBLICADO (fora do app)" continuam reconhecidas como publicadas).
+
 ## v1.12 — Marcar peça já publicada por fora do app (24/12/2026)
 - No card de Pendentes, "Já publiquei por fora do app" (com confirmação). A peça sai de Pendentes e vai para Respondidas como "PUBLICADO (fora do app)".
 - Backend: decisão PUBLICADO_FORA grava esse Status no PUBLICAR.md e na planilha, cancela qualquer agendamento da peça e, por ter "PUBLICADO" no status, a peça fica só para consulta (não reabre nem agenda).

@@ -27,7 +27,7 @@ var DECISOES = {
   APROVADO: 'APROVADO',
   NAO_APROVADO: 'NÃO APROVADO',
   ALTERACOES: 'ALTERAÇÕES SOLICITADAS',
-  PUBLICADO_FORA: 'PUBLICADO (fora do app)'   // postada à mão: sai de Pendentes e o robô não publica
+  PUBLICADO_FORA: 'PUBLICADO FORA DO APP'   // postada à mão: sai de Pendentes e o robô não publica
 };
 
 // ---------- HTTP ----------

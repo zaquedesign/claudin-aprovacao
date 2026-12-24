@@ -4,7 +4,7 @@
   const CHAVE = 'aprov.config';
   const PADRAO_NOMES = ['Zaquê', 'André'];   // quem entra com senha (propriedades SENHA_ZAQUE / SENHA_ANDRE)
   const API_PADRAO = 'https://script.google.com/macros/s/AKfycbwc3GzVZnMPVSGe4qRajrR076sLQop9x46LEvCquDs5CtC3r1qr1CKsQHzvlJVMV0o/exec';
-  const ROTULO = { APROVADO: 'Aprovado', ALTERACOES: 'Alterações', NAO_APROVADO: 'Não aprovado', PUBLICADO_FORA: 'Já publicada' };
+  const ROTULO = { APROVADO: 'Aprovado', ALTERACOES: 'Alterações', NAO_APROVADO: 'Não aprovado', PUBLICADO_FORA: 'PUBLICADO FORA DO APP' };
   const TIPO = { feed: 'Post', carrossel: 'Carrossel', stories: 'Stories', reels: 'Reels' };
   const $ = (s, el = document) => el.querySelector(s);
 
@@ -606,7 +606,7 @@
         estado.agendamentos = null; estado.historico = null; sessionStorage.removeItem(rascunho);
         el.classList.add('saindo');
         setTimeout(() => { estado.pecas = estado.pecas.filter(x => x.id !== p.id); atualizarBadge(estado.pecas.length); render(); }, 260);
-        toast('Marcada como já publicada ✓');
+        toast('PUBLICADO FORA DO APP ✓');
       } catch (e) {
         err.textContent = 'Não foi marcada: ' + e.message;
         b.disabled = false; b.textContent = 'Sim, já foi publicada';
@@ -1195,7 +1195,7 @@
         pecas = pecas.filter(x => x.id !== b.pecaId);
         if (!b.reabrir) todas[pid] = p;
         if (b.legenda != null) p.legenda = b.legenda;
-        hist.unshift({ quando: new Date().toISOString(), cliente: p.cliente, titulo: p.titulo, pasta: p.pasta, pecaId: pid, capa: p.imagens[0], decisao: b.decisao === 'PUBLICADO_FORA' ? 'PUBLICADO (fora do app)' : ROTULO[b.decisao].toUpperCase(), consideracoes: b.consideracoes, aprovador: 'Isaac', processado: '', link: 'https://drive.google.com/drive/folders/' + pid });
+        hist.unshift({ quando: new Date().toISOString(), cliente: p.cliente, titulo: p.titulo, pasta: p.pasta, pecaId: pid, capa: p.imagens[0], decisao: b.decisao === 'PUBLICADO_FORA' ? 'PUBLICADO FORA DO APP' : ROTULO[b.decisao].toUpperCase(), consideracoes: b.consideracoes, aprovador: 'Isaac', processado: '', link: 'https://drive.google.com/drive/folders/' + pid });
         if (b.reabrir) ags.filter(a => a.pecaId === pid && /AGENDADO|ERRO/.test(a.status)).forEach(a => { a.status = 'CANCELADO'; });
         if (b.publicarEm) ags.unshift({ id: 'g' + Date.now(), pecaId: pid, cliente: p.cliente, titulo: p.titulo, publicarEm: b.publicarEm, status: 'AGENDADO', por: 'Isaac', capa: p.imagens[0] });
         return { ok: true };
