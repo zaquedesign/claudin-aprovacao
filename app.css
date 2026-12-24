@@ -423,3 +423,18 @@ body.sem-rolagem { overflow: hidden; }
 
 .lembrar { display: flex; align-items: center; gap: 10px; font-size: 14.5px; cursor: pointer; }
 .lembrar input { width: 20px; height: 20px; accent-color: var(--accent); }
+
+/* v1.10: anexar imagem nas alterações */
+.anexos { display: grid; gap: 8px; }
+.anexos__rotulo { margin: 0; font-weight: 600; font-size: 14px; }
+.anexos__rotulo em { font-weight: 400; color: var(--muted); font-style: normal; }
+.anexos__rotulo span { display: block; font-weight: 400; font-size: 12.5px; color: var(--muted); }
+.anexos__lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.anexo { position: relative; }
+.anexo__btn { width: 100%; min-height: 96px; border: 2px dashed var(--line); border-radius: 14px; background: var(--surface) center / cover no-repeat;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; padding: 8px; }
+.anexo__mais { font-size: 22px; color: var(--accent); line-height: 1; }
+.anexo__btn--ok { border-style: solid; border-color: var(--accent); min-height: 130px; justify-content: flex-end; }
+.anexo__btn--ok .anexo__mais { display: none; }
+.anexo__btn--ok .anexo__nome { background: rgba(0,0,0,.6); color: #fff; border-radius: 8px; padding: 2px 8px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.anexo__tirar { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(0,0,0,.65); color: #fff; cursor: pointer; }

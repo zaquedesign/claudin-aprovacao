@@ -1,4 +1,8 @@
 # Changelog
+## v1.10 — Anexar imagem nas alterações (24/12/2026)
+- Em "Alterações", dá para anexar uma imagem para o feed e outra para os stories (ex.: a foto que deve entrar no fundo). O app reduz para até 2400 px (JPEG) e envia junto com a resposta.
+- Backend: anexos vão para a subpasta anexos-app/ da peça (fora da lista de artes) e aparecem no PUBLICAR.md, abaixo da resposta, como "ANEXO (imagem nova para o feed/os stories)" com o link; a planilha também recebe o link. Com imagem anexada, o texto das considerações é opcional.
+
 ## v1.9.5 — "Manter conectado" mais resistente (23/12/2026)
 - A sessão também fica num cookie de 1 ano: se o navegador do celular apagar os dados do site, o app continua conectado. O app pede ao navegador armazenamento persistente.
 - Link de acesso antigo (favorito/atalho com #api=…&token=…) não derruba mais a sessão aberta com senha.

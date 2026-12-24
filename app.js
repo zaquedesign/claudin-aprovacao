@@ -531,19 +531,40 @@
     liga.onchange = () => { quando.disabled = !liga.checked; atualizar(); };
     if (!p.publicada) quando.disabled = !liga.checked;
 
+    // Anexos (só em "Alterações"): imagem nova para o feed e/ou os stories.
+    const anexos = {}, boxAnexos = $('.anexos', form);
+    form.querySelectorAll('.anexo').forEach(a => {
+      const papel = a.dataset.papel, inp = $('input', a), nome = $('.anexo__nome', a), tirar = $('.anexo__tirar', a), btnA = $('.anexo__btn', a);
+      a.hidden = papel === 'stories' ? !temStories : !temFeed;
+      const rotulo = nome.textContent;
+      btnA.onclick = () => inp.click();
+      inp.onchange = async () => {
+        const f = inp.files[0]; if (!f) return;
+        btnA.disabled = true; nome.textContent = 'Preparando…';
+        try {
+          anexos[papel] = await prepararAnexo(f);
+          btnA.classList.add('anexo__btn--ok');
+          btnA.style.backgroundImage = `url("${anexos[papel].previa}")`;
+          nome.textContent = f.name; tirar.hidden = false; atualizar();
+        } catch (e) { toast('Não consegui ler essa imagem'); nome.textContent = rotulo; }
+        finally { btnA.disabled = false; inp.value = ''; }
+      };
+      tirar.onclick = () => { delete anexos[papel]; btnA.classList.remove('anexo__btn--ok'); btnA.style.backgroundImage = ''; nome.textContent = rotulo; tirar.hidden = true; atualizar(); };
+    });
     const atualizar = () => {
       const d = form.d.value;
       agenda.hidden = d !== 'APROVADO';
+      boxAnexos.hidden = d !== 'ALTERACOES';
       nota.textContent = notaBase() + (temFeed && el.querySelector('.slide--alto') ? ' No feed, o Instagram só aceita até 4:5: as faixas escuras na arte saem cortadas.' : '')
         + (temVideo ? ' Vídeos ainda não são publicados pelo robô: publique-os pelo Instagram.' : '');
       el.classList.toggle('recorte', d === 'APROVADO' && liga.checked);
       const exige = d && d !== 'APROVADO';
       $('.consid__rotulo', form).innerHTML = exige
-        ? (d === 'ALTERACOES' ? 'O que precisa mudar? <em>(obrigatório)</em>' : 'Por que não foi aprovado? <em>(obrigatório)</em>')
+        ? (d === 'ALTERACOES' ? 'O que precisa mudar? <em>(escreva ou anexe uma imagem)</em>' : 'Por que não foi aprovado? <em>(obrigatório)</em>')
         : 'Considerações <em>(opcional)</em>';
       txt.placeholder = exige ? 'Ex.: trocar a foto do card 2, a legenda está longa…' : 'Escreva aqui o que achou ou um recado para o time.';
       const semData = d === 'APROVADO' && liga.checked && !quando.value;
-      const ok = d && (!exige || txt.value.trim().length > 2) && !semData;
+      const ok = d && (!exige || txt.value.trim().length > 2 || (d === 'ALTERACOES' && Object.keys(anexos).length > 0)) && !semData;
       btn.disabled = !ok;
       btn.dataset.d = d || '';
       btn.textContent = !d ? 'Escolha uma opção' : semData ? 'Escolha a data da publicação'
@@ -567,6 +588,10 @@
           comStories: !!(publicarEm && comStories.checked) };
         if (opts.reabrir) corpo.reabrir = true;
         if (legendaNova !== null) corpo.legenda = legendaNova.trim();
+        if (d === 'ALTERACOES') {
+          const lista = Object.entries(anexos).map(([papel, a]) => ({ papel, nome: a.nome, tipo: a.tipo, base64: a.base64 }));
+          if (lista.length) { corpo.anexos = lista; btn.textContent = 'Enviando imagem…'; }
+        }
         await apiPost(corpo);
         estado.agendamentos = null;
         sessionStorage.removeItem(rascunho);
@@ -715,6 +740,23 @@
     } catch (e) {
       ov.querySelector('.editor__corpo').innerHTML = `<div class="vazio"><h2>Não consegui abrir</h2><p>${esc(e.message)}</p></div>`;
     }
+  }
+  // Reduz a imagem anexada (até 2400 px no lado maior, JPEG) para o envio ficar leve.
+  function prepararAnexo(f) {
+    return new Promise((ok, falha) => {
+      const url = URL.createObjectURL(f), img = new Image();
+      img.onload = () => {
+        const max = 2400, k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        const dataUrl = c.toDataURL('image/jpeg', 0.92);
+        URL.revokeObjectURL(url);
+        ok({ nome: f.name.replace(/\.[^.]+$/, '') + '.jpg', tipo: 'image/jpeg', base64: dataUrl.split(',')[1], previa: dataUrl });
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); falha(new Error('imagem inválida')); };
+      img.src = url;
+    });
   }
   function miniatura(capa, cls) {
     const img = document.createElement('img');

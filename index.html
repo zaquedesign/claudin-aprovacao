@@ -191,6 +191,21 @@
         <span class="consid__rotulo">Considerações <em>(opcional)</em></span>
         <textarea rows="3" placeholder="Escreva aqui o que achou, o que mudar ou um recado para o time."></textarea>
       </label>
+      <div class="anexos" hidden>
+        <p class="anexos__rotulo">Anexar imagem <em>(opcional)</em> <span>Ex.: a foto que deve entrar no fundo da arte.</span></p>
+        <div class="anexos__lista">
+          <div class="anexo" data-papel="feed">
+            <input type="file" accept="image/*" hidden>
+            <button type="button" class="anexo__btn"><span class="anexo__mais">＋</span><span class="anexo__nome">Imagem para o feed</span></button>
+            <button type="button" class="anexo__tirar" aria-label="Remover imagem do feed" hidden>✕</button>
+          </div>
+          <div class="anexo" data-papel="stories">
+            <input type="file" accept="image/*" hidden>
+            <button type="button" class="anexo__btn"><span class="anexo__mais">＋</span><span class="anexo__nome">Imagem para os stories</span></button>
+            <button type="button" class="anexo__tirar" aria-label="Remover imagem dos stories" hidden>✕</button>
+          </div>
+        </div>
+      </div>
       <button type="submit" class="btn btn--primary btn--block enviar" disabled>Escolha uma opção</button>
       <p class="erro" role="alert"></p>
     </form>

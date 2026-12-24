@@ -527,6 +527,7 @@ function registrarResposta_(b) {
   if (!DECISOES[b.decisao]) throw new Error('Decisão inválida');
   if (CONFIG.APROVADORES.indexOf(b.aprovador) < 0) throw new Error('Aprovador desconhecido');
   var consid = String(b.consideracoes || '').trim().slice(0, 4000);
+  if (b.decisao === 'ALTERACOES' && !consid && b.anexos && b.anexos.length) consid = 'Usar a imagem anexada.';
   if (b.decisao !== 'APROVADO' && !consid) throw new Error('Escreva as considerações');
   var publicarEm = null;
   if (b.decisao === 'APROVADO' && b.publicarEm) publicarEm = validarData_(b.publicarEm);
@@ -562,6 +563,12 @@ function registrarResposta_(b) {
     }
     var linha = '- ' + quando + ' · ' + b.aprovador + ' · ' + rotulo +
       (consid ? ' · "' + consid.replace(/\s*\n\s*/g, ' / ') + '"' : '');
+    var salvos = b.decisao === 'ALTERACOES' ? salvarAnexos_(pasta, b.anexos, b.aprovador) : [];
+    salvos.forEach(function (a) {
+      linha += '\n  - ANEXO (imagem nova para ' + (a.papel === 'stories' ? 'os stories' : 'o feed') + ', enviada pelo app): ' +
+        'anexos-app/' + a.nome + ' — ' + a.url;
+    });
+    if (salvos.length) consid += salvos.map(function (a) { return '\n[anexo ' + a.papel + ': ' + a.url + ']'; }).join('');
     if (/^##\s*Respostas de aprovação/mi.test(md)) md = md.replace(/\s*$/, '\n' + linha + '\n');
     else md = md.replace(/\s*$/, '\n\n## Respostas de aprovação (app)\n' + linha + '\n');
     file.setContent(md);
@@ -585,6 +592,23 @@ function registrarResposta_(b) {
     }
     return { status: limpar_(novoStatus), agendamento: ag };
   } finally { lock.releaseLock(); }
+}
+
+// Imagens anexadas em "Alterações" (feed e/ou stories): vão para a subpasta anexos-app/ da peça,
+// fora da lista de artes (o app só lê arquivos soltos na pasta da peça).
+function salvarAnexos_(pasta, anexos, quem) {
+  if (!anexos || !anexos.length) return [];
+  var it = pasta.getFoldersByName('anexos-app');
+  var dest = it.hasNext() ? it.next() : pasta.createFolder('anexos-app');
+  var carimbo = Utilities.formatDate(new Date(), CONFIG.FUSO, 'yyyy-MM-dd_HHmm');
+  return anexos.slice(0, 2).map(function (a) {
+    var papel = a.papel === 'stories' ? 'stories' : 'feed';
+    var bytes = Utilities.base64Decode(String(a.base64 || ''));
+    if (!bytes.length || bytes.length > 15 * 1024 * 1024) throw new Error('Imagem anexada inválida ou grande demais (máx. 15 MB)');
+    var nome = carimbo + '_' + papel + '_' + String(quem || '').normalize('NFD').replace(/[^\w]/g, '').toLowerCase() + '.jpg';
+    var f = dest.createFile(Utilities.newBlob(bytes, 'image/jpeg', nome));
+    return { papel: papel, nome: nome, url: f.getUrl() };
+  });
 }
 
 // Peça colocada à mão na pasta: cria o PUBLICAR.md na primeira resposta.
