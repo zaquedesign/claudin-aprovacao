@@ -4,7 +4,7 @@
   const CHAVE = 'aprov.config';
   const PADRAO_NOMES = ['Zaquê', 'André'];   // quem entra com senha (propriedades SENHA_ZAQUE / SENHA_ANDRE)
   const API_PADRAO = 'https://script.google.com/macros/s/AKfycbwc3GzVZnMPVSGe4qRajrR076sLQop9x46LEvCquDs5CtC3r1qr1CKsQHzvlJVMV0o/exec';
-  const ROTULO = { APROVADO: 'Aprovado', ALTERACOES: 'Alterações', NAO_APROVADO: 'Não aprovado' };
+  const ROTULO = { APROVADO: 'Aprovado', ALTERACOES: 'Alterações', NAO_APROVADO: 'Não aprovado', PUBLICADO_FORA: 'Já publicada' };
   const TIPO = { feed: 'Post', carrossel: 'Carrossel', stories: 'Stories', reels: 'Reels' };
   const $ = (s, el = document) => el.querySelector(s);
 
@@ -594,6 +594,25 @@
     quando.addEventListener('input', atualizar);
     atualizar();
 
+    // Peça postada por fora do app: sai de Pendentes, vai para Respondidas como publicada.
+    const jaPub = $('.ja-pub', el), jaConf = $('.ja-pub__confirma', jaPub);
+    if (opts.reabrir) jaPub.hidden = true;
+    $('.ja-pub__btn', jaPub).onclick = () => { jaConf.hidden = false; $('.ja-pub__btn', jaPub).hidden = true; };
+    $('.ja-pub__nao', jaPub).onclick = () => { jaConf.hidden = true; $('.ja-pub__btn', jaPub).hidden = false; };
+    $('.ja-pub__sim', jaPub).onclick = async (ev) => {
+      const b = ev.currentTarget; b.disabled = true; b.textContent = 'Enviando…'; err.textContent = '';
+      try {
+        await apiPost({ action: 'responder', pecaId: p.id, decisao: 'PUBLICADO_FORA', consideracoes: txt.value.trim(), aprovador: demo ? 'Isaac' : cfg.nome });
+        estado.agendamentos = null; estado.historico = null; sessionStorage.removeItem(rascunho);
+        el.classList.add('saindo');
+        setTimeout(() => { estado.pecas = estado.pecas.filter(x => x.id !== p.id); atualizarBadge(estado.pecas.length); render(); }, 260);
+        toast('Marcada como já publicada ✓');
+      } catch (e) {
+        err.textContent = 'Não foi marcada: ' + e.message;
+        b.disabled = false; b.textContent = 'Sim, já foi publicada';
+        if (/já foi respondida/.test(e.message)) setTimeout(() => carregar({ silencioso: true }), 1500);
+      }
+    };
     form.onsubmit = async (ev) => {
       ev.preventDefault();
       if (btn.disabled) return;
@@ -907,7 +926,7 @@
       ${estado.agendamentos.instagramConectado ? '' : '<p class="aviso-ig">O Instagram ainda não foi conectado. As publicações ficam agendadas e só saem depois da conexão.</p>'}
       ${agsVis.map(cardAgendamento).join('')}` : '';
     lista.innerHTML = htmlAg + '<h3 class="secao">Respostas</h3>' + hist.map((r, n) => {
-      const cls = /^APROVADO/.test(r.decisao) ? 'ok' : /ALTERA/.test(r.decisao) ? 'alt' : 'nao';
+      const cls = /^(APROVADO|PUBLICADO)/.test(r.decisao) ? 'ok' : /ALTERA/.test(r.decisao) ? 'alt' : 'nao';
       const quando = new Date(r.quando);
       const q = isNaN(quando) ? r.quando : quando.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
       const pid = r.pecaId || pecaDoLink(r.link);
@@ -1176,7 +1195,7 @@
         pecas = pecas.filter(x => x.id !== b.pecaId);
         if (!b.reabrir) todas[pid] = p;
         if (b.legenda != null) p.legenda = b.legenda;
-        hist.unshift({ quando: new Date().toISOString(), cliente: p.cliente, titulo: p.titulo, pasta: p.pasta, pecaId: pid, capa: p.imagens[0], decisao: ROTULO[b.decisao].toUpperCase(), consideracoes: b.consideracoes, aprovador: 'Isaac', processado: '', link: 'https://drive.google.com/drive/folders/' + pid });
+        hist.unshift({ quando: new Date().toISOString(), cliente: p.cliente, titulo: p.titulo, pasta: p.pasta, pecaId: pid, capa: p.imagens[0], decisao: b.decisao === 'PUBLICADO_FORA' ? 'PUBLICADO (fora do app)' : ROTULO[b.decisao].toUpperCase(), consideracoes: b.consideracoes, aprovador: 'Isaac', processado: '', link: 'https://drive.google.com/drive/folders/' + pid });
         if (b.reabrir) ags.filter(a => a.pecaId === pid && /AGENDADO|ERRO/.test(a.status)).forEach(a => { a.status = 'CANCELADO'; });
         if (b.publicarEm) ags.unshift({ id: 'g' + Date.now(), pecaId: pid, cliente: p.cliente, titulo: p.titulo, publicarEm: b.publicarEm, status: 'AGENDADO', por: 'Isaac', capa: p.imagens[0] });
         return { ok: true };

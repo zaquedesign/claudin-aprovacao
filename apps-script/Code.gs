@@ -26,7 +26,8 @@ var CONFIG = {
 var DECISOES = {
   APROVADO: 'APROVADO',
   NAO_APROVADO: 'NÃO APROVADO',
-  ALTERACOES: 'ALTERAÇÕES SOLICITADAS'
+  ALTERACOES: 'ALTERAÇÕES SOLICITADAS',
+  PUBLICADO_FORA: 'PUBLICADO (fora do app)'   // postada à mão: sai de Pendentes e o robô não publica
 };
 
 // ---------- HTTP ----------
@@ -529,7 +530,8 @@ function registrarResposta_(b) {
   if (CONFIG.APROVADORES.indexOf(b.aprovador) < 0) throw new Error('Aprovador desconhecido');
   var consid = String(b.consideracoes || '').trim().slice(0, 4000);
   if (b.decisao === 'ALTERACOES' && !consid && b.anexos && b.anexos.length) consid = 'Usar a imagem anexada.';
-  if (b.decisao !== 'APROVADO' && !consid) throw new Error('Escreva as considerações');
+  if (b.decisao === 'PUBLICADO_FORA' && b.reabrir) throw new Error('Use esta opção só em peças pendentes');
+  if (b.decisao !== 'APROVADO' && b.decisao !== 'PUBLICADO_FORA' && !consid) throw new Error('Escreva as considerações');
   var publicarEm = null;
   if (b.decisao === 'APROVADO' && b.publicarEm) publicarEm = validarData_(b.publicarEm);
 
@@ -584,8 +586,8 @@ function registrarResposta_(b) {
       gravarCache_(c);
     }
     var ag = publicarEm ? gravarAgendamento_(b.pecaId, publicarEm, b.aprovador, !!b.comStories) : null;
-    // Reaberta e não aprovada (ou aprovada sem horário): cancela o agendamento que existia.
-    if (b.reabrir && !publicarEm) {
+    // Reaberta e não aprovada (ou aprovada sem horário), ou já publicada por fora: cancela o agendamento que existia.
+    if ((b.reabrir && !publicarEm) || b.decisao === 'PUBLICADO_FORA') {
       linhasAg_().forEach(function (a) {
         if (a.pecaId === b.pecaId && /AGENDADO|ERRO/.test(a.status)) atualizarAg_(a.linha, { status: 'CANCELADO',
           resultado: 'Peça reaberta por ' + b.aprovador + ' em ' + quando + ' (' + rotulo + ')' });

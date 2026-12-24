@@ -1,4 +1,8 @@
 # Changelog
+## v1.12 — Marcar peça já publicada por fora do app (24/12/2026)
+- No card de Pendentes, "Já publiquei por fora do app" (com confirmação). A peça sai de Pendentes e vai para Respondidas como "PUBLICADO (fora do app)".
+- Backend: decisão PUBLICADO_FORA grava esse Status no PUBLICAR.md e na planilha, cancela qualquer agendamento da peça e, por ter "PUBLICADO" no status, a peça fica só para consulta (não reabre nem agenda).
+
 ## v1.11 — Gerar legenda com IA (24/12/2026)
 - Em "Editar legenda", botão "✨ Gerar com IA" (com pedido opcional, ex.: "mais curta"). A sugestão aparece à parte: "Usar esta" coloca na legenda, "Gerar outra" ou "Descartar".
 - Backend: ação gerar-legenda. Lê a arte, o PUBLICAR.md e as regras do cliente (arquivo com "legenda" no nome, .md/.txt, na pasta raiz do cliente; VPT: regras-legenda.md). IA: ANTHROPIC_API_KEY (Claude, padrão claude-sonnet-5-6) ou GEMINI_API_KEY nas propriedades do script; IA_MODELO opcional. testarIA() no editor confere a chave.

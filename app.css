@@ -448,3 +448,10 @@ body.sem-rolagem { overflow: hidden; }
 .ia__texto { margin: 0; white-space: pre-wrap; font-size: 14px; line-height: 1.45; }
 .ia__acoes { display: flex; gap: 14px; justify-content: flex-end; align-items: center; margin-top: 10px; flex-wrap: wrap; }
 .ia__erro { margin: 0; font-size: 13px; color: #b42318; }
+
+/* v1.12 — já publicada por fora */
+.ja-pub { margin-top: 10px; text-align: center; }
+.ja-pub__btn { font-size: 13px; opacity: .8; }
+.ja-pub__confirma { text-align: left; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 14px; }
+.ja-pub__confirma p { margin: 0 0 8px; }
+.ja-pub__acoes { display: flex; gap: 14px; justify-content: flex-end; align-items: center; }
