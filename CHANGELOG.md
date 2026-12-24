@@ -1,4 +1,8 @@
 # Changelog
+## v1.11 — Gerar legenda com IA (24/12/2026)
+- Em "Editar legenda", botão "✨ Gerar com IA" (com pedido opcional, ex.: "mais curta"). A sugestão aparece à parte: "Usar esta" coloca na legenda, "Gerar outra" ou "Descartar".
+- Backend: ação gerar-legenda. Lê a arte, o PUBLICAR.md e as regras do cliente (arquivo com "legenda" no nome, .md/.txt, na pasta raiz do cliente; VPT: regras-legenda.md). IA: ANTHROPIC_API_KEY (Claude, padrão claude-sonnet-5-6) ou GEMINI_API_KEY nas propriedades do script; IA_MODELO opcional. testarIA() no editor confere a chave.
+
 ## v1.10 — Anexar imagem nas alterações (24/12/2026)
 - Em "Alterações", dá para anexar uma imagem para o feed e outra para os stories (ex.: a foto que deve entrar no fundo). O app reduz para até 2400 px (JPEG) e envia junto com a resposta.
 - Backend: anexos vão para a subpasta anexos-app/ da peça (fora da lista de artes) e aparecem no PUBLICAR.md, abaixo da resposta, como "ANEXO (imagem nova para o feed/os stories)" com o link; a planilha também recebe o link. Com imagem anexada, o texto das considerações é opcional.

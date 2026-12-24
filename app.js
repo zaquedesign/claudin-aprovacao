@@ -461,6 +461,23 @@
     };
     $('.legenda-edicao__desfazer', edicao).onclick = () => { areaLeg.value = original; areaLeg.oninput(); };
     $('.legenda-edicao__ok', edicao).onclick = () => { edicao.hidden = true; };
+    // Gerar com IA: a sugestão só entra na legenda quando a pessoa toca em "Usar esta".
+    const ia = $('.ia', edicao), iaBtn = $('.ia__gerar', ia), iaSug = $('.ia__sugestao', ia), iaTxt = $('.ia__texto', ia), iaErro = $('.ia__erro', ia);
+    const gerarIA = async () => {
+      iaErro.hidden = true; iaBtn.disabled = true; $('.ia__outra', ia).disabled = true;
+      iaBtn.textContent = 'Gerando… (até 30 s)';
+      try {
+        const r = await apiPost({ action: 'gerar-legenda', pecaId: p.id, instrucao: $('.ia__pedido', ia).value.trim(), atual: areaLeg.value });
+        iaTxt.textContent = r.legenda; iaSug.hidden = false;
+      } catch (e) {
+        iaErro.textContent = /configurad/i.test(e.message) ? 'A IA ainda não foi ligada no servidor. Avise o Claudin.' : 'Não deu para gerar agora: ' + e.message;
+        iaErro.hidden = false;
+      } finally { iaBtn.disabled = false; $('.ia__outra', ia).disabled = false; iaBtn.textContent = '✨ Gerar com IA'; }
+    };
+    iaBtn.onclick = gerarIA;
+    $('.ia__outra', ia).onclick = gerarIA;
+    $('.ia__descartar', ia).onclick = () => { iaSug.hidden = true; };
+    $('.ia__usar', ia).onclick = () => { areaLeg.value = iaTxt.textContent; iaSug.hidden = true; areaLeg.oninput(); };
     const marcarEditada = () => {
       let t = $('.tag--editada', el);
       if (legendaNova !== null && !t) { t = document.createElement('span'); t.className = 'tag tag--editada'; t.textContent = 'Legenda editada'; $('.card__meta', el).append(t); }
@@ -1146,6 +1163,7 @@
       },
       async post(b) {
         await espera(600);
+        if (b.action === 'gerar-legenda') { await espera(900); return { legenda: 'Sugestão de teste da IA' + (b.instrucao ? ' (' + b.instrucao + ')' : '') + '.\n\nNo silêncio do Advento, Deus prepara o coração de quem espera.' }; }
         if (b.action === 'cancelar-agendamento') { ags.find(a => a.id === b.id).status = 'CANCELADO'; return { ok: true }; }
         if (b.action === 'agendar') {
           const a = ags.find(x => x.pecaId === b.pecaId && x.status !== 'CANCELADO');

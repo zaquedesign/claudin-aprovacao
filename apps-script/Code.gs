@@ -69,6 +69,7 @@ function doPost(e) {
       case 'cancelar-agendamento': return cancelarAgendamento_(body);
       case 'publicar': return publicar_(body);
       case 'falhou': return registrarFalha_(body);
+      case 'gerar-legenda': return gerarLegenda_(body);
       default: throw new Error('Ação desconhecida');
     }
   });
@@ -1060,4 +1061,89 @@ function testarInstagram() {
   PropertiesService.getScriptProperties().setProperty('IG_TOKEN_RENOVADO', '0');
   renovarTokenSePreciso_();
   Logger.log('Token renovado e guardado. Pronto para publicar.');
+}
+
+// ---------- Gerar legenda com IA (v1.11) ----------
+// Chave SÓ nas Script Properties (o repositório é público): ANTHROPIC_API_KEY (Claude) ou GEMINI_API_KEY (Gemini).
+// IA_MODELO opcional (padrão: claude-sonnet-5-6 ou gemini-3.6-flash).
+// Regras do cliente: arquivo na pasta raiz do cliente cujo nome contém "legenda" (.md ou .txt), ex.: regras-legenda.md.
+function gerarLegenda_(b) {
+  var props = PropertiesService.getScriptProperties();
+  var chaveClaude = props.getProperty('ANTHROPIC_API_KEY'), chaveGemini = props.getProperty('GEMINI_API_KEY');
+  if (!chaveClaude && !chaveGemini) throw new Error('IA não configurada no servidor');
+  var peca = pecaPorId_(String(b.pecaId || ''));
+  var pastaPeca = Drive.Files.get(peca.id || b.pecaId, { fields: 'id,parents', supportsAllDrives: true });
+  var mes = Drive.Files.get(pastaPeca.parents[0], { fields: 'parents', supportsAllDrives: true });
+  var raiz = mes.parents[0];
+  var regrasF = listar_("'" + raiz + "' in parents and trashed = false and name contains 'legenda'", 'id,name')
+    .filter(function (f) { return /\.(md|txt)$/i.test(f.name); })[0];
+  var mdF = listar_("'" + (peca.id || b.pecaId) + "' in parents and trashed = false and name = 'PUBLICAR.md'", 'id')[0];
+  var t = baixarTextos_([regrasF && regrasF.id, mdF && mdF.id]);
+  var regras = (t[0] || '').slice(0, 15000);
+  var md = (t[1] || '').replace(/## Respostas de aprovação[\s\S]*$/, '').slice(0, 5000);
+  var imgs = (peca.imagens || []).filter(function (i) { return !i.video && i.papel !== 'stories'; });
+  if (!imgs.length) imgs = (peca.imagens || []).filter(function (i) { return !i.video; });
+  var imagem = null;
+  try {
+    if (imgs[0]) {
+      var blob = DriveApp.getFileById(imgs[0].id).getBlob();
+      if (blob.getBytes().length < 4500000 && /image\/(png|jpeg|webp|gif)/.test(blob.getContentType()))
+        imagem = { tipo: blob.getContentType(), base64: Utilities.base64Encode(blob.getBytes()) };
+    }
+  } catch (e) { Logger.log('imagem p/ IA: ' + e); }
+  var formato = imgs.length > 1 ? 'carrossel (' + imgs.length + ' cards)' : (imgs[0] && imgs[0].papel === 'stories' ? 'stories' : 'feed');
+  var sistema = 'Você escreve legendas de Instagram em português do Brasil para o cliente "' + peca.cliente + '". ' +
+    'Responda SOMENTE com o texto final da legenda, pronto para colar, sem título, sem aspas, sem comentários e sem opções alternativas.' +
+    (regras ? '\n\nSiga à risca as regras e o tom de voz deste cliente:\n\n' + regras
+            : '\n\nTom acolhedor e natural, sem hashtags, no máximo 2 emojis, primeira linha forte com o assunto principal.');
+  var pedido = 'Escreva uma nova legenda para esta peça (' + formato + ').' +
+    (imagem ? ' A arte está anexada: leia a frase e o contexto dela.' : '') +
+    '\n\nTítulo da peça: ' + (peca.titulo || '') +
+    (md ? '\n\nInformações da peça (PUBLICAR.md):\n' + md : '') +
+    (b.atual ? '\n\nLegenda atual (referência; a nova deve ser diferente e melhor):\n' + String(b.atual).slice(0, 2200) : '') +
+    (b.instrucao ? '\n\nPedido de quem está aprovando: ' + String(b.instrucao).slice(0, 300) : '');
+  var texto = chaveClaude ? iaClaude_(chaveClaude, props.getProperty('IA_MODELO') || 'claude-sonnet-5-6', sistema, pedido, imagem)
+                          : iaGemini_(chaveGemini, props.getProperty('IA_MODELO') || 'gemini-3.6-flash', sistema, pedido, imagem);
+  texto = String(texto || '').trim().replace(/^["“]|["”]$/g, '').slice(0, 2200);
+  if (!texto) throw new Error('A IA não devolveu texto');
+  return { legenda: texto, regras: regrasF ? regrasF.name : '' };
+}
+
+function iaClaude_(chave, modelo, sistema, pedido, imagem) {
+  var conteudo = [];
+  if (imagem) conteudo.push({ type: 'image', source: { type: 'base64', media_type: imagem.tipo, data: imagem.base64 } });
+  conteudo.push({ type: 'text', text: pedido });
+  var r = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { 'x-api-key': chave, 'anthropic-version': '2023-06-01' },
+    payload: JSON.stringify({ model: modelo, max_tokens: 1500, system: sistema, messages: [{ role: 'user', content: conteudo }] })
+  });
+  var j = JSON.parse(r.getContentText() || '{}');
+  if (r.getResponseCode() >= 300) throw new Error('Claude: ' + ((j.error && j.error.message) || r.getResponseCode()));
+  return (j.content || []).filter(function (c) { return c.type === 'text'; }).map(function (c) { return c.text; }).join('\n');
+}
+
+function iaGemini_(chave, modelo, sistema, pedido, imagem) {
+  var partes = [];
+  if (imagem) partes.push({ inline_data: { mime_type: imagem.tipo, data: imagem.base64 } });
+  partes.push({ text: pedido });
+  var r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelo) + ':generateContent', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { 'x-goog-api-key': chave },
+    payload: JSON.stringify({ systemInstruction: { parts: [{ text: sistema }] }, contents: [{ role: 'user', parts: partes }] })
+  });
+  var j = JSON.parse(r.getContentText() || '{}');
+  if (r.getResponseCode() >= 300) throw new Error('Gemini: ' + ((j.error && j.error.message) || r.getResponseCode()));
+  var c = (j.candidates || [])[0];
+  return c && c.content ? (c.content.parts || []).map(function (x) { return x.text || ''; }).join('') : '';
+}
+
+// Rode no editor depois de cadastrar a chave: mostra no registro uma legenda de teste (não grava nada).
+function testarIA() {
+  var props = PropertiesService.getScriptProperties();
+  var k = props.getProperty('ANTHROPIC_API_KEY'), g = props.getProperty('GEMINI_API_KEY');
+  if (!k && !g) { Logger.log('Nenhuma chave: cadastre ANTHROPIC_API_KEY ou GEMINI_API_KEY nas propriedades do script.'); return; }
+  var s = 'Responda só com uma frase curta.', p = 'Diga "IA ligada no app de aprovações" em português.';
+  Logger.log(k ? iaClaude_(k, props.getProperty('IA_MODELO') || 'claude-sonnet-5-6', s, p, null)
+               : iaGemini_(g, props.getProperty('IA_MODELO') || 'gemini-3.6-flash', s, p, null));
 }

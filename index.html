@@ -157,6 +157,18 @@
           <div class="legenda-edicao__rodape"><span class="legenda-edicao__conta"></span>
             <button type="button" class="link legenda-edicao__desfazer">Desfazer</button>
             <button type="button" class="btn btn--small legenda-edicao__ok">Pronto</button></div>
+          <div class="ia">
+            <input type="text" class="ia__pedido" maxlength="300" placeholder="Pedido para a IA (opcional). Ex.: mais curta, citar o Evangelho do dia">
+            <button type="button" class="btn btn--small ia__gerar">✨ Gerar com IA</button>
+            <div class="ia__sugestao" hidden>
+              <p class="ia__rotulo">Sugestão da IA</p>
+              <p class="ia__texto"></p>
+              <div class="ia__acoes"><button type="button" class="link ia__descartar">Descartar</button>
+                <button type="button" class="link ia__outra">Gerar outra</button>
+                <button type="button" class="btn btn--small ia__usar">Usar esta</button></div>
+            </div>
+            <p class="ia__erro" hidden></p>
+          </div>
           <p class="legenda-edicao__nota">A legenda nova é salva quando você enviar a sua decisão.</p>
         </div>
       </div>

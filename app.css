@@ -438,3 +438,13 @@ body.sem-rolagem { overflow: hidden; }
 .anexo__btn--ok .anexo__mais { display: none; }
 .anexo__btn--ok .anexo__nome { background: rgba(0,0,0,.6); color: #fff; border-radius: 8px; padding: 2px 8px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .anexo__tirar { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(0,0,0,.65); color: #fff; cursor: pointer; }
+
+/* v1.11 — gerar legenda com IA */
+.ia { margin-top: 10px; display: grid; gap: 8px; }
+.ia__pedido { width: 100%; font: inherit; font-size: 14px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg, #fff); color: inherit; box-sizing: border-box; }
+.ia__gerar { justify-self: start; }
+.ia__sugestao { border: 1px dashed var(--accent, #b7791f); border-radius: 12px; padding: 10px 12px; background: rgba(183,121,31,.06); }
+.ia__rotulo { margin: 0 0 6px; font-size: 12px; font-weight: 600; opacity: .75; }
+.ia__texto { margin: 0; white-space: pre-wrap; font-size: 14px; line-height: 1.45; }
+.ia__acoes { display: flex; gap: 14px; justify-content: flex-end; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+.ia__erro { margin: 0; font-size: 13px; color: #b42318; }
