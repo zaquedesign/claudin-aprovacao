@@ -1,4 +1,7 @@
 # Changelog
+## v1.13 — Publicação no horário (27/12/2026)
+- O cron do GitHub ("a cada 5 min") estava rodando só a cada 4–6 h, e a Sagrada Família (27/12 9h) atrasou. Novo gatilho do Apps Script (verificarPublicacoes, a cada 5 min) chama o robô por workflow_dispatch quando há publicação vencida. Precisa de GH_TOKEN nas propriedades; instalar com instalarGatilhoPublicar(). O cron do GitHub continua como reserva.
+
 ## v1.12.2 — Botão "PUBLICAR FORA DO APP" (24/12/2026)
 - Só o texto do botão em Pendentes; etiqueta e status continuam "PUBLICADO FORA DO APP".
 

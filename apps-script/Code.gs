@@ -1149,3 +1149,41 @@ function testarIA() {
   Logger.log(k ? iaClaude_(k, props.getProperty('IA_MODELO') || 'claude-sonnet-5-6', s, p, null)
                : iaGemini_(g, props.getProperty('IA_MODELO') || 'gemini-3.6-flash', s, p, null));
 }
+
+// ---------- Gatilho confiável para o robô de publicação (v1.13) ----------
+// O agendamento do GitHub ("a cada 5 min") atrasa horas na prática. Este gatilho do Apps Script roda
+// de 5 em 5 minutos e, quando há publicação vencida, chama o robô na hora (workflow_dispatch).
+// Precisa da propriedade GH_TOKEN (token do GitHub com permissão "Actions: Read and write" só neste repositório).
+// Instalar: rode instalarGatilhoPublicar() uma vez no editor.
+var GH_REPO = 'zaquedesign/claudin-aprovacao';
+
+function verificarPublicacoes() {
+  var props = PropertiesService.getScriptProperties();
+  var tok = props.getProperty('GH_TOKEN');
+  if (!tok) { Logger.log('Sem GH_TOKEN: não dá para chamar o robô.'); return; }
+  var agora = Date.now();
+  var vencidas = linhasAg_().filter(function (a) {
+    var t = new Date(a.publicarEm).getTime();
+    return a.status === 'AGENDADO' && t <= agora && agora - t < 2 * 3600000;
+  });
+  if (!vencidas.length) return;
+  var ult = Number(props.getProperty('GH_DISPARO') || 0);
+  if (agora - ult < 4 * 60000) return;   // já chamou há pouco; o robô está rodando
+  var r = UrlFetchApp.fetch('https://api.github.com/repos/' + GH_REPO + '/actions/workflows/publicar.yml/dispatches', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json' },
+    payload: JSON.stringify({ ref: 'main' })
+  });
+  props.setProperty('GH_DISPARO', String(agora));
+  Logger.log('Robô chamado (' + vencidas.length + ' vencida(s)): HTTP ' + r.getResponseCode() +
+    (r.getResponseCode() >= 300 ? ' ' + r.getContentText().slice(0, 200) : ''));
+}
+
+function instalarGatilhoPublicar() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'verificarPublicacoes') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('verificarPublicacoes').timeBased().everyMinutes(5).create();
+  Logger.log('Gatilho instalado: verificarPublicacoes a cada 5 minutos.' +
+    (PropertiesService.getScriptProperties().getProperty('GH_TOKEN') ? '' : ' Falta cadastrar GH_TOKEN.'));
+}
