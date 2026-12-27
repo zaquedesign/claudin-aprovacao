@@ -71,6 +71,7 @@ function doPost(e) {
       case 'publicar': return publicar_(body);
       case 'falhou': return registrarFalha_(body);
       case 'gerar-legenda': return gerarLegenda_(body);
+      case 'publicar-agora': return publicarAgora_(body);
       default: throw new Error('Ação desconhecida');
     }
   });
@@ -1169,14 +1170,32 @@ function verificarPublicacoes() {
   if (!vencidas.length) return;
   var ult = Number(props.getProperty('GH_DISPARO') || 0);
   if (agora - ult < 4 * 60000) return;   // já chamou há pouco; o robô está rodando
+  dispararRobo_(vencidas.length + ' vencida(s)');
+}
+
+// Chama o robô de publicação no GitHub agora. Devolve true se o GitHub aceitou.
+function dispararRobo_(motivo) {
+  var props = PropertiesService.getScriptProperties();
+  var tok = props.getProperty('GH_TOKEN'), agora = Date.now();
+  if (!tok) return false;
   var r = UrlFetchApp.fetch('https://api.github.com/repos/' + GH_REPO + '/actions/workflows/publicar.yml/dispatches', {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true,
     headers: { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json' },
     payload: JSON.stringify({ ref: 'main' })
   });
   props.setProperty('GH_DISPARO', String(agora));
-  Logger.log('Robô chamado (' + vencidas.length + ' vencida(s)): HTTP ' + r.getResponseCode() +
+  Logger.log('Robô chamado (' + motivo + '): HTTP ' + r.getResponseCode() +
     (r.getResponseCode() >= 300 ? ' ' + r.getContentText().slice(0, 200) : ''));
+  return r.getResponseCode() < 300;
+}
+
+// "Publicar agora" (aba Programação): passa o horário da peça para agora e chama o robô na hora.
+function publicarAgora_(b) {
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  var ag;
+  try { ag = gravarAgendamento_(String(b.pecaId || ''), new Date(), b.aprovador || '?'); }
+  finally { lock.releaseLock(); }
+  return { id: ag.id, disparado: dispararRobo_('publicar agora por ' + (b.aprovador || '?')) };
 }
 
 function instalarGatilhoPublicar() {

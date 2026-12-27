@@ -455,3 +455,6 @@ body.sem-rolagem { overflow: hidden; }
 .ja-pub__confirma { text-align: left; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 14px; }
 .ja-pub__confirma p { margin: 0 0 8px; }
 .ja-pub__acoes { display: flex; gap: 14px; justify-content: flex-end; align-items: center; }
+
+/* v1.14 — publicar agora */
+.btn--perigo { background: var(--nao) !important; border-color: var(--nao) !important; color: #fff !important; }

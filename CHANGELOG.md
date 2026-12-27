@@ -1,4 +1,7 @@
 # Changelog
+## v1.14 — Publicar agora (27/12/2026)
+- Na aba Programação, o card do dia ganha "Publicar agora" (peças aprovadas, agendadas ou com erro). Pede um 2º toque de confirmação. Backend publicar-agora passa o horário para agora e chama o robô na hora (precisa de GH_TOKEN).
+
 ## v1.13 — Publicação no horário (27/12/2026)
 - O cron do GitHub ("a cada 5 min") estava rodando só a cada 4–6 h, e a Sagrada Família (27/12 9h) atrasou. Novo gatilho do Apps Script (verificarPublicacoes, a cada 5 min) chama o robô por workflow_dispatch quando há publicação vencida. Precisa de GH_TOKEN nas propriedades; instalar com instalarGatilhoPublicar(). O cron do GitHub continua como reserva.
 

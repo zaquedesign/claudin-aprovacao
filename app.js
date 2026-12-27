@@ -883,6 +883,7 @@
             <span class="estado estado--${x.status === 'APROVADO' ? 'ok' : /AGENDADO|PUBLICANDO/.test(x.status) ? 'agendado' : /PUBLICADO/.test(x.status) ? 'publicado' : 'erro'}">${esc(ROT_ST[x.status] || x.status)}</span>
             <div class="cal__item-acoes">
               ${x.pecaId ? `<button class="btn btn--small" data-abrir="${esc(x.pecaId)}">Abrir para edição</button>` : ''}
+              ${x.pecaId && /^(APROVADO|AGENDADO|ERRO)$/.test(x.status) ? `<button class="btn btn--small btn--primary" data-agora="${esc(x.pecaId)}">Publicar agora</button>` : ''}
               ${x.link ? `<a href="${esc(x.link)}" target="_blank" rel="noopener">Ver no Instagram</a>` : ''}
             </div>
           </div>
@@ -892,6 +893,21 @@
         img.onclick = () => abrirViewer([{ src: img.src, alt: x.titulo }], 0);
       });
       box.querySelectorAll('[data-abrir]').forEach(b => b.onclick = () => abrirEditor(b.dataset.abrir));
+      // Publicar agora: 1º toque pede confirmação, 2º toque publica de verdade no Instagram.
+      box.querySelectorAll('[data-agora]').forEach(b => b.onclick = async () => {
+        if (!b.dataset.conf) {
+          b.dataset.conf = '1'; b.textContent = 'Toque de novo para publicar no Instagram';
+          b.classList.add('btn--perigo');
+          setTimeout(() => { if (b.isConnected && !b.disabled) { delete b.dataset.conf; b.textContent = 'Publicar agora'; b.classList.remove('btn--perigo'); } }, 6000);
+          return;
+        }
+        b.disabled = true; b.textContent = 'Enviando…';
+        try {
+          const r = await apiPost({ action: 'publicar-agora', pecaId: b.dataset.agora, aprovador: demo ? 'Isaac' : cfg.nome });
+          toast(r.disparado ? 'Publicando: sai no Instagram em 1 a 3 minutos ✓' : 'Horário passou para agora, mas o robô não foi chamado (falta o GH_TOKEN). Avise o Claudin.');
+          estado.agendamentos = null; setTimeout(() => renderProgramacao(), 400);
+        } catch (e) { toast('Não deu para publicar: ' + e.message); b.disabled = false; b.textContent = 'Publicar agora'; delete b.dataset.conf; }
+      });
     };
     lista.querySelectorAll('.cal__dia--tem').forEach(b => b.onclick = () => mostrarDia(b.dataset.dia));
     $('#cal-ant').onclick = () => { estado.mes = new Date(mes.getFullYear(), mes.getMonth() - 1, 1); renderProgramacao(); };
@@ -1182,6 +1198,7 @@
       },
       async post(b) {
         await espera(600);
+        if (b.action === 'publicar-agora') { const a = ags.find(x => x.pecaId === b.pecaId && x.status !== 'CANCELADO'); if (a) { a.publicarEm = new Date().toISOString(); a.status = 'PUBLICANDO'; } return { disparado: true }; }
         if (b.action === 'gerar-legenda') { await espera(900); return { legenda: 'Sugestão de teste da IA' + (b.instrucao ? ' (' + b.instrucao + ')' : '') + '.\n\nNo silêncio do Advento, Deus prepara o coração de quem espera.' }; }
         if (b.action === 'cancelar-agendamento') { ags.find(a => a.id === b.id).status = 'CANCELADO'; return { ok: true }; }
         if (b.action === 'agendar') {
