@@ -1278,3 +1278,8 @@ function atualizarResumoCurtidas_(raiz, sh) {
   if (it.hasNext()) it.next().setContent(txt); else raiz.createFile('_curtidas-app.md', txt, 'text/markdown');
 }
 
+
+// Confere se o GH_TOKEN funciona: chama o robô agora (ele só publica o que já venceu, então não publica nada antes da hora).
+function testarRobo() {
+  Logger.log(dispararRobo_('teste manual') ? 'OK: o GitHub aceitou o GH_TOKEN e o robô foi chamado.' : 'FALHOU: confira o GH_TOKEN (permissão Actions: Read and write no claudin-aprovacao).');
+}
