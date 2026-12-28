@@ -458,3 +458,12 @@ body.sem-rolagem { overflow: hidden; }
 
 /* v1.14 — publicar agora */
 .btn--perigo { background: var(--nao) !important; border-color: var(--nao) !important; color: #fff !important; }
+
+/* v1.15 — curtir */
+.ig__acoes { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0; }
+.curtir { background: none; border: 0; padding: 4px; margin-left: -4px; cursor: pointer; line-height: 0; color: var(--ink, #1a1a1a); }
+.curtir svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; transition: transform .15s; }
+.curtir--on { color: #ed4956; }
+.curtir--on svg { fill: currentColor; stroke: currentColor; }
+.curtir--pulo svg { transform: scale(1.25); }
+.curtir__quem { font-size: 13px; opacity: .75; }

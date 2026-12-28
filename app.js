@@ -446,6 +446,24 @@
       } else { alvo.textContent = completa; btnMais.hidden = true; }
     };
     mostrarLegenda(original);
+    // Curtir: coração separado da decisão; grava na hora.
+    const btnCurtir = $('.curtir', el), quemCurtiu = $('.curtir__quem', el);
+    const eu = demo ? 'Isaac' : cfg.nome;
+    let curtidas = Array.isArray(p.curtidas) ? p.curtidas.slice() : [];
+    const pintarCurtida = () => {
+      const minha = curtidas.includes(eu);
+      btnCurtir.classList.toggle('curtir--on', minha);
+      btnCurtir.setAttribute('aria-pressed', String(minha));
+      quemCurtiu.textContent = curtidas.length ? 'Curtido por ' + curtidas.join(' e ') : '';
+    };
+    pintarCurtida();
+    btnCurtir.onclick = async () => {
+      const antes = curtidas.slice(), vai = !curtidas.includes(eu);
+      curtidas = vai ? [...curtidas, eu] : curtidas.filter(n => n !== eu);
+      pintarCurtida(); btnCurtir.classList.add('curtir--pulo'); setTimeout(() => btnCurtir.classList.remove('curtir--pulo'), 350);
+      try { const r = await apiPost({ action: 'curtir', pecaId: p.id, curtiu: vai, aprovador: eu }); curtidas = r.curtidas; p.curtidas = r.curtidas; pintarCurtida(); }
+      catch (e) { curtidas = antes; pintarCurtida(); toast('Não deu para curtir: ' + e.message); }
+    };
     const edicao = $('.legenda-edicao', el), areaLeg = $('textarea', edicao), conta = $('.legenda-edicao__conta', edicao);
     const contar = () => { conta.textContent = `${areaLeg.value.length}/2200`; };
     $('.editar-legenda', el).onclick = () => {
@@ -1198,6 +1216,7 @@
       },
       async post(b) {
         await espera(600);
+        if (b.action === 'curtir') { const p = pecas.find(x => x.id === b.pecaId) || {}; const l = (p.curtidas || []).filter(n => n !== b.aprovador); if (b.curtiu) l.push(b.aprovador); p.curtidas = l; return { curtidas: l }; }
         if (b.action === 'publicar-agora') { const a = ags.find(x => x.pecaId === b.pecaId && x.status !== 'CANCELADO'); if (a) { a.publicarEm = new Date().toISOString(); a.status = 'PUBLICANDO'; } return { disparado: true }; }
         if (b.action === 'gerar-legenda') { await espera(900); return { legenda: 'Sugestão de teste da IA' + (b.instrucao ? ' (' + b.instrucao + ')' : '') + '.\n\nNo silêncio do Advento, Deus prepara o coração de quem espera.' }; }
         if (b.action === 'cancelar-agendamento') { ags.find(a => a.id === b.id).status = 'CANCELADO'; return { ok: true }; }

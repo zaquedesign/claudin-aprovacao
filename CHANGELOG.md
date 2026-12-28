@@ -1,4 +1,7 @@
 # Changelog
+## v1.15 — Curtir (28/12/2026)
+- Coração estilo Instagram embaixo da arte (Pendentes e peça reaberta). Não aprova nem publica: registra quem curtiu. Backend curtir grava "**Curtido no app por:**" no PUBLICAR.md, aba "Curtidas" na planilha e o resumo <cliente>/_curtidas-app.md para os agentes criativos. FORMATO_CACHE 8.
+
 ## v1.14 — Publicar agora (27/12/2026)
 - Na aba Programação, o card do dia ganha "Publicar agora" (peças aprovadas, agendadas ou com erro). Pede um 2º toque de confirmação. Backend publicar-agora passa o horário para agora e chama o robô na hora (precisa de GH_TOKEN).
 

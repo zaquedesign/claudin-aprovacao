@@ -72,6 +72,7 @@ function doPost(e) {
       case 'falhou': return registrarFalha_(body);
       case 'gerar-legenda': return gerarLegenda_(body);
       case 'publicar-agora': return publicarAgora_(body);
+      case 'curtir': return curtir_(body);
       default: throw new Error('Ação desconhecida');
     }
   });
@@ -218,7 +219,7 @@ function pastaClientes_() {
 }
 
 // Sobe este número quando mudar os campos das peças (invalida o cache antigo).
-var FORMATO_CACHE = 7;
+var FORMATO_CACHE = 8;
 
 function listarPendentes_(forcar) {
   if (!forcar) {
@@ -315,6 +316,7 @@ function montarPeca_(p, md, arquivos, legenda, altText, cliente, perfil, raizCli
     legenda: legenda, altText: altText,
     atencao: pontosDeAtencao_(md),
     anteriores: respostasAnteriores_(md),
+    curtidas: curtidasDoMd_(md),
     imagens: imgs.map(function (f) {
       var md2 = f.videoMediaMetadata || f.imageMediaMetadata || {};
       return { id: f.id, nome: f.name, papel: papel_(f), video: /^video\//.test(f.mimeType),
@@ -1206,3 +1208,73 @@ function instalarGatilhoPublicar() {
   Logger.log('Gatilho instalado: verificarPublicacoes a cada 5 minutos.' +
     (PropertiesService.getScriptProperties().getProperty('GH_TOKEN') ? '' : ' Falta cadastrar GH_TOKEN.'));
 }
+
+// ---------- Curtidas (v1.15) ----------
+// O coração no app NÃO aprova nem publica: só registra o que Zaquê/André gostaram, para os agentes criativos.
+// Grava em 3 lugares: linha "**Curtido no app por:**" no PUBLICAR.md, aba "Curtidas" na planilha e
+// o resumo <cliente>/_curtidas-app.md (lista das peças curtidas, lida pelos agentes antes de criar).
+function curtidasDoMd_(md) {
+  var m = String(md || '').match(/^\*\*Curtido no app por:\*\*\s*(.*)$/m);
+  return m ? m[1].split(',').map(function (x) { return x.trim(); }).filter(String) : [];
+}
+
+function curtir_(b) {
+  var quem = String(b.aprovador || '');
+  if (CONFIG.APROVADORES.indexOf(quem) < 0) throw new Error('Quem está curtindo?');
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    var pasta = DriveApp.getFolderById(String(b.pecaId || ''));
+    var arq = pasta.getFilesByName('PUBLICAR.md');
+    var file = arq.hasNext() ? arq.next() : criarPublicarManual_(pasta);
+    var md = file.getBlob().getDataAsString('UTF-8');
+    var lista = curtidasDoMd_(md).filter(function (x) { return x !== quem; });
+    if (b.curtiu) lista.push(quem);
+    var linha = '**Curtido no app por:** ' + lista.join(', ');
+    if (/^\*\*Curtido no app por:\*\*.*$/m.test(md)) md = md.replace(/^\*\*Curtido no app por:\*\*.*$/m, lista.length ? linha : '');
+    else if (lista.length) {
+      if (/^##\s*Respostas de aprovação/mi.test(md)) md = md.replace(/^(##\s*Respostas de aprovação)/mi, linha + '\n\n$1');
+      else md = md.replace(/\s*$/, '\n\n' + linha + '\n');
+    }
+    file.setContent(md.replace(/\n{3,}/g, '\n\n'));
+    var raiz = pasta.getParents().next().getParents().next();
+    var titulo = (md.match(/^#\s*PUBLICAR\s*[—-]\s*(.+)$/m) || [])[1] || pasta.getName();
+    var sh = abaCurtidas_();
+    sh.appendRow([new Date(), raiz.getName(), pasta.getName(), titulo, quem, b.curtiu ? 'CURTIU' : 'DESCURTIU', pasta.getUrl(), pasta.getId()]);
+    atualizarResumoCurtidas_(raiz, sh);
+    var c = lerCache_();
+    if (c) { c.pecas.forEach(function (x) { if (x.id === pasta.getId()) x.curtidas = lista; }); gravarCache_(c); }
+    return { curtidas: lista };
+  } finally { lock.releaseLock(); }
+}
+
+function abaCurtidas_() {
+  var ss = planilha_().getParent();
+  var sh = ss.getSheetByName('Curtidas');
+  if (sh) return sh;
+  sh = ss.insertSheet('Curtidas');
+  sh.appendRow(['Data/hora', 'Cliente', 'Pasta da peça', 'Título', 'Quem', 'Ação', 'Link', 'ID da peça']);
+  sh.setFrozenRows(1);
+  sh.getRange('A:A').setNumberFormat('dd/MM/yyyy HH:mm');
+  return sh;
+}
+
+function atualizarResumoCurtidas_(raiz, sh) {
+  var cli = raiz.getName(), por = {};
+  sh.getDataRange().getValues().slice(1).forEach(function (r) {
+    if (r[1] !== cli) return;
+    var k = r[7]; por[k] = por[k] || { pasta: r[2], titulo: r[3], link: r[6], quem: {} };
+    por[k].quem[r[4]] = r[5] === 'CURTIU';
+  });
+  var linhas = Object.keys(por).map(function (k) { var x = por[k];
+    var q = Object.keys(x.quem).filter(function (n) { return x.quem[n]; });
+    return q.length ? '- ' + x.pasta + ' — ' + x.titulo + ' — curtido por ' + q.join(', ') + ' — ' + x.link : null;
+  }).filter(Boolean).sort().reverse();
+  var txt = '# Curtidas no app de aprovação — ' + cli + '\n\n' +
+    'Peças que Zaquê/André marcaram com o coração. Curtir não é aprovar: mostra o que mais agradou.\n' +
+    'Agentes criativos (redator, diretor de arte, gerador de imagem): antes de criar, olhe estas peças (arte, legenda, modelo M#) e puxe o que elas têm em comum.\n\n' +
+    (linhas.length ? linhas.join('\n') : '_Nenhuma curtida ainda._') +
+    '\n\n_Atualizado automaticamente pelo app em ' + Utilities.formatDate(new Date(), CONFIG.FUSO, 'dd/MM/yyyy HH:mm') + '._\n';
+  var it = raiz.getFilesByName('_curtidas-app.md');
+  if (it.hasNext()) it.next().setContent(txt); else raiz.createFile('_curtidas-app.md', txt, 'text/markdown');
+}
+
